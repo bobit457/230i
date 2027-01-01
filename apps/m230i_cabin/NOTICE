@@ -1,0 +1,17 @@
+230i (apps/m230i_cabin) for BMW iDrive 7 / 8 head units, installed through the MGU Store.
+
+Built on the MGU App Kit of idrive7-apps by cauliflowermossgrape (https://github.com/cauliflowermossgrape/idrive7-apps),
+MIT License, commit 0a5f8bb27199cd17b13198de098e7e539512096f (2026-12-29). See LICENSE.
+
+From that repository, unchanged:
+  kit/runtime, kit/platform, kit/localization, kit/tools/{build.py, pack_data.py, localize.py, locale-revisions.json,
+  make_icon.js, oapgen}: the app runtime and the build the head unit runs.
+  apps/m230i_cabin/{ambient.js, lights.js, lin.js, scenes.js, control.js, others.js}: Ambient config's ambient light
+  engine (apps/ambient_config).
+  apps/m230i_cabin/mc_carsays.js: Ambient config's turn signal and door parsers (apps/ambient_config/main.js).
+Adapted: apps/m230i_cabin/mc_bg.js wires the light engine as Ambient config's background does (without its strobe,
+light show and flasher lever), and reads each drive and the car's status as Warm-Up does (apps/warmup).
+mc_model.js revGuide() is Warm-Up's limitFor().
+
+The kit's fonts carry their own licences (kit/runtime/fonts/OFL-*.txt).
+No BMW SDK or firmware file is in this folder: the head unit takes them from its own firmware when it builds the app.

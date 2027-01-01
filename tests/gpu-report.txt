@@ -1,0 +1,11 @@
+page                 | app JS ms/frame | draw calls | 60fps path
+---------------------|-----------------|------------|-----------
+Home                 |          0.0274 |         53 | no (still)
+Light (solid)        |          0.0563 |         99 | no (still)
+Light (wave effect)  |          0.0448 |        110 | no (still)
+Modes                |          0.0407 |        100 | no (still)
+Drive                |          0.0274 |         99 | yes (every frame)
+Car                  |          0.0243 |         63 | no (still)
+Trips                |          0.0200 |         52 | no (still)
+
+Home wallpaper: 0 redraws over 120 idle ticks (0 = drawn only when shown/touched, so no per-frame image blit)

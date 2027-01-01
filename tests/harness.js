@@ -1,0 +1,257 @@
+'use strict';
+/**
+ * harness.js - runs 230i's own code (main.js, mc_bg.js, mc_model.js, mc_units.js) against stand-ins for everything
+ * else: the kit, the reused light engine and the car. None of the kit's or Ambient config's code runs here; the
+ * stand-ins only record what 230i asks of them. Text widths come from the kit's font atlases, read as data.
+ *
+ *   const h = require('./harness').load({ settings: {...} });
+ *   await h.started;   h.tab(i); await h.frame();   h.tap(x, y); h.touch(phase, x, y)
+ *   h.calls (what the stand-ins were asked), h.last (the last frame's texts, targets, buttons)
+ */
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const Module = require('module');
+const EventEmitter = require('events');
+
+const APP = path.join(__dirname, '..', 'apps', 'm230i_cabin');
+const FONTS = path.join(__dirname, '..', 'kit', 'runtime', 'fonts');
+const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js'];
+
+// ---- fonts, as data: which characters each size has, and their advances ----
+const fontCache = {};
+function family(name) {
+    if (!fontCache[name]) fontCache[name] = JSON.parse(fs.readFileSync(path.join(FONTS, name + '.json'), 'utf8')).sizes;
+    return fontCache[name];
+}
+function pick(name, size) {
+    const fam = family(name || 'label');
+    let best = null;
+    fam.forEach((f) => { if (f.size >= size && (!best || f.size < best.size)) best = f; });
+    return best || fam[fam.length - 1];
+}
+function measure(s, size, font) {
+    const f = pick(font, size);
+    let w = 0;
+    for (const ch of String(s)) { const g = f.glyphs[String(ch.codePointAt(0))]; w += g ? g[6] : 0; }
+    return w * size / f.size;
+}
+function missing(s, size, font) {
+    const f = pick(font, size), out = [];
+    for (const ch of String(s)) if (ch !== ' ' && !f.glyphs[String(ch.codePointAt(0))]) out.push(ch);
+    return out;
+}
+
+// ---- the recording canvas ----
+class Rec {
+    constructor(w, h) { this.w = w; this.h = h; this.own = true; this.reset(); }
+    reset() { this.ops = 0; this.texts = []; this.targets = []; this.buttons = []; this.panels = []; this.tabs = null; return this; }
+    clear() { this.reset(); this.ops++; return this; }
+    text(s, x, y, size, c, o) {
+        this.ops++;
+        const font = (o && o.font) || 'label', w = measure(s, size, font), al = (o && o.align) || 'left';
+        const x0 = al === 'center' ? x - w / 2 : al === 'right' ? x - w : x;
+        this.texts.push({ s: String(s), x: x0, y, w, size, font, color: c });
+        return w;
+    }
+    textWidth(s, size, o) { return measure(s, size, (o && o.font) || 'label'); }
+    target(x, y, w, h, run, key) { this.targets.push({ x, y, w, h, run, key: String(key) }); return this; }
+}
+['fillRect', 'gradientRect', 'roundRect', 'strokeRoundRect', 'card', 'rampRect', 'circle', 'arc', 'line', 'polyline', 'quad', 'fillUnder', 'blit', 'picture', 'image']
+    .forEach((m) => { Rec.prototype[m] = function () { this.ops++; if (this.draw) this.draw.push([m].concat(Array.prototype.slice.call(arguments))); return this; }; });
+// (the sketch: every draw kept in order, for tests/sketch.js)
+const recText = Rec.prototype.text;
+Rec.prototype.text = function (s, x, y, size, c, o) { const w = recText.call(this, s, x, y, size, c, o); if (this.draw) this.draw.push(['text', String(s), x, y, size, c, o || {}]); return w; };
+const recClear = Rec.prototype.clear;
+Rec.prototype.clear = function (c) { recClear.call(this, c); if (this.sketch) this.draw = [['bg', c]]; return this; };
+
+// ---- the kit's gauges, as stand-ins that record (buttons keep the kit's confirm: first press arms, the second runs) ----
+function makeG(calls) {
+    const armed = new Map();
+    const isNum = (x) => typeof x === 'number' && isFinite(x);
+    const smooth = (k, v) => v;
+    const G = {
+        isNum, smooth, TOP: 44, BOTTOM: 512,
+        clamp: (x, a, b) => Math.max(a, Math.min(b, x)),
+        onColour: () => '#ffffff',
+        panel(cv, t, x, y, w, h, title) { if (cv.draw) cv.draw.push(['panel', x, y, w, h]); cv.ops += 4; cv.panels.push({ x, y, w, h, title }); if (title) cv.text(title, x + 18, y + 30, 22, t.dim); return { x, y, w, h }; },
+        radial(cv, t, cx, cy, r, g) { cv.ops += 30; calls.radial = g; if (cv.draw) cv.draw.push(['radial', cx, cy, r, g.value, g.min || 0, g.max, g.limit]); cv.text(isNum(g.value) ? String(Math.round(g.value)) : '--', cx, cy + r * 0.2, Math.round(r * 0.62), t.text, { align: 'center', font: 'num' }); cv.text(g.label, cx, cy + r * 0.82, 26, t.text, { align: 'center' }); },
+        readout(cv, t, x, y, g) {
+            cv.ops += 3;
+            // as the kit's readout: the label, then the value's baseline 0.78 of its size under it
+            const s = g.text != null ? String(g.text) : isNum(g.value) ? g.value.toFixed(g.decimals || 0) : '--', size = g.size || 64, ls = g.labelSize || 18;
+            const yy = g.label ? y + ls + 10 : y, base = yy + size * 0.78, al = g.align || 'left';
+            if (g.label) cv.text(g.label, x, y + ls, ls, t.dim, { align: al });
+            const vw = measure(s, size, 'num'), us = g.unit ? ' ' + g.unit : '', uz = Math.max(18, Math.round(size * 0.36)), uw = us ? measure(us, uz, 'label') : 0;
+            const left = al === 'right' ? x - vw - uw : al === 'center' ? x - (vw + uw) / 2 : x;
+            cv.text(s, left, base, size, t.text, { font: g.font || 'num' });
+            if (us) cv.text(us, left + vw, base, uz, t.dim);
+            return base - y + 8;
+        },
+        gear(cv, t, cx, y, g) { cv.ops += 1; calls.gear = g; const st = g.stage === 'P' || g.stage === 'R' || g.stage === 'N' ? g.stage : isNum(g.gear) && g.gear > 0 ? String(g.gear) : '-'; cv.text(st, cx, y, g.size || 200, t.text, { align: 'center', font: 'gear' }); },
+        bar(cv, t, x, y, w, h, g) { if (cv.draw) cv.draw.push(['bar', x, y + 44, w, 22, g.value, g.min, g.max, t[g.color] || g.color]); cv.ops += 12; cv.text(g.label, x, y + 26, 22, t.dim); cv.text(isNum(g.value) ? String(g.value) : '--', x + w - 40, y + 30, 44, t.text, { font: 'num', align: 'right' }); (calls.bars = calls.bars || []).push(g); },
+        pill(cv, t, x, y, w, h, s, g) { if (cv.draw) cv.draw.push(['pill', x, y, w, h, t[(g && g.color)] || (g && g.color) || t.accent]); cv.ops += 2; cv.text(s, x + w / 2, y + h / 2 + 7, (g && g.size) || 20, t.text, { align: 'center', font: 'bold' }); return w; },
+        frame(cv, t, tabs, sel, badges) { cv.ops += 10; cv.tabs = { tabs, sel, badges }; if (cv.draw) cv.draw.push(['tabs', tabs, sel, t.sel]); },
+        button(cv, t, x, y, w, h, label, run, o) {
+            o = o || {};
+            if (!cv.own) return 0;
+            const key = o.key || label;
+            let shown = label;
+            const live = () => armed.has(key) && Date.now() - armed.get(key) < 5000;
+            if (o.confirm && live()) shown = 'Confirm';
+            cv.ops += 4;
+            if (cv.draw) cv.draw.push(['button', x, y, w, h, !!o.primary, o.color || (shown === 'Confirm' ? t.crit : null), !!o.busy, shown === 'Confirm']);
+            cv.text(shown, x + w / 2, y + h / 2 + 8, h * 0.42, t.text, { align: 'center' });
+            cv.buttons.push({ x, y, w, h, label: shown, key, confirm: !!o.confirm, primary: !!o.primary, busy: !!o.busy });
+            if (run && !o.busy) {
+                const go = o.confirm ? () => { if (live()) { armed.delete(key); return run(); } armed.set(key, Date.now()); return null; } : run;
+                cv.target(x, y, w, h, go, key);
+            }
+            return w;
+        },
+        segment(cv, t, x, y, w, h, items) {
+            if (!cv.own) return 0;
+            const iw = (w - 8) / Math.max(1, items.length), size = Math.min(20, Math.max(17, h * 0.46));
+            if (cv.draw) cv.draw.push(['segbox', x, y, w, h]);
+            items.forEach((it, i) => {
+                const ix = x + 4 + i * iw;
+                cv.ops += 3;
+                if (cv.draw && it.on) cv.draw.push(['segon', ix, y + 4, iw, h - 8, t.sel]);
+                cv.text(it.label, ix + iw / 2, y + h / 2 + 7, size, t.text, { align: 'center' });
+                cv.buttons.push({ x: ix, y, w: iw, h, label: it.label, key: it.key || it.label, on: !!it.on, busy: !!it.busy, seg: iw });
+                if (!it.busy && it.run) cv.target(ix, y + 4, iw, h - 8, it.run, it.key || it.label);
+            });
+            return w;
+        },
+    };
+    return G;
+}
+
+const THEME = { name: 'M Tricolour', bg: '#04060a', text: '#f4f7fb', dim: '#8a95a6', accent: '#f4f7fb', accent2: '#81c4ff', ok: '#f4f7fb',
+    warn: '#ffb020', crit: '#ef2b2d', cold: '#7fd1ff', oil: '#ef2b2d', sel: '#ef2b2d' };
+
+function load(opts) {
+    opts = opts || {};
+    const calls = { diag: 0, lightsNew: 0, block: [], setLook: [], carColour: 0, setModeLook: [], find: 0, watches: [], images: 0, shutdowns: 0,
+        holds: [], ambientWrites: 0, logs: [] };
+    const spec = JSON.parse(fs.readFileSync(path.join(APP, 'app.json'), 'utf8'));
+    // ---- settings as the kit keeps them: app.json defaults, then saved values ----
+    const values = {}; spec.settings.forEach((s) => { values[s.key] = s.default; });
+    Object.assign(values, opts.settings || {});
+    const listeners = [];
+    const settings = {
+        get: (k) => values[k],
+        set: (k, v) => { values[k] = v; listeners.slice().forEach((fn) => fn(k, v)); },
+        onChange: (fn) => listeners.push(fn),
+        values,
+    };
+    const log = { info: (m) => calls.logs.push(['info', m]), warn: (m) => calls.logs.push(['warn', m]), error: (m) => calls.logs.push(['error', String(m)]) };
+
+    // ---- stand-ins for the reused light engine ----
+    class Ambient extends EventEmitter {
+        constructor() { super(); this.allowed = () => true; this.lightBlocked = false; this._mode = opts.mode === undefined ? 'sport' : opts.mode; }
+        start() { return Promise.resolve(); }
+        inventory() {}
+        mode() { return this._mode; }
+        variant() { return null; }
+        mActive() { return null; }
+        modes() { return this._mode ? ['sport', 'comfort', 'eco', 'adaptive'] : []; }
+        setSlot() { if (this.allowed()) calls.ambientWrites++; }
+    }
+    class Lights extends EventEmitter {
+        constructor(o) { super(); calls.lightsNew++; calls.lightsOpts = o; this.lights = []; this.state = opts.lightState || 'finding'; this.blind = false; this.error = null; this.held = false; this.scene = null; }
+        find() { calls.find++; return Promise.resolve(this.lights); }
+        block(on) { calls.block.push(on); }
+        hold(k, on) { calls.holds.push([k, on]); return Promise.resolve(); }
+        redraw() {}
+    }
+    const DEFAULT_LOOK = { kind: 'solid', upper: { rgb: [120, 60, 255], bright: 80 }, lower: { rgb: [120, 60, 255], bright: 80 }, speed: 2 };
+    const copy = (x) => JSON.parse(JSON.stringify(x));
+    class Control {
+        constructor(o) { this.settings = o.settings; this._away = false; }
+        look() { return copy(this.settings.get('look') || DEFAULT_LOOK); }
+        on() { return !!this.settings.get('on'); }
+        setLook(p) { calls.setLook.push(copy(p)); this.settings.set('look', Object.assign(this.look(), copy(p))); this.settings.set('on', true); }
+        carColour() { calls.carColour++; this.settings.set('on', false); }
+        setModeLook(m, l) { calls.setModeLook.push([m, l]); this.settings.set('mode_' + m, l); }
+        modeLook(m) { const l = this.settings.get('mode_' + m); return l && typeof l === 'object' ? copy(l) : null; }
+        modeOriginal(m) { return this.settings.get('mode_' + m) === 'original'; }
+        start() {} away(on) { this._away = !!on; calls.away = this._away; } night() {} turn() {} doors() {} signals() {} apply() {} carDoorSetting() {}
+    }
+    class Others extends EventEmitter { constructor() { super(); this.comfort = !!opts.comfort; } start() { return this; } }
+    class Diag { constructor() { calls.diag++; } init() { return Promise.resolve(this); } }
+    let power = null;
+    const stubs = {
+        './kit/mgu': { run: (impl) => { stubs._impl = impl; } },
+        './kit/gauges': makeG(calls),
+        './kit/canvas': { withAlpha: (c, a) => String(c).slice(0, 7) + ('0' + Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16)).slice(-2) },
+        './kit/car': function Car() { return { data: () => Object.assign({ rpm: null, speed: null, gLong: null, gLat: null, coolant: null, oil: null, gear: null, demo: false }, opts.car || {}) }; },
+        './kit/diag': { Diag },
+        './kit/condition': { watchPower: (s, l, fn) => { power = fn; return Promise.resolve(null); }, conditionOf: (x) => (typeof x === 'number' ? x : undefined) },
+        './kit/drivelog': { DriveLog: function DriveLog() { return { drives: () => opts.drives || [], rpm() {}, value() {}, sample() {}, reset() { calls.drivesReset = (calls.drivesReset || 0) + 1; } }; } },
+        './kit/engine': function Engine() { return { redline: () => 7000, scaleMax: () => 8000, value: (k, p) => p.petrol, handlers: () => ({ statusVehiclePartType() {} }) }; },
+        './ambient': { Ambient },
+        './lights': { Lights },
+        './control': { Control },
+        './others': { Others },
+        './scenes': {
+            hsv(h, s, v) { const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return [Math.round(f(5) * 255), Math.round(f(3) * 255), Math.round(f(1) * 255)]; },
+            hueOf: () => 200, snapHue: (h) => h, moves: (l) => !!l && ['breathing', 'rainbow', 'fade', 'wave'].indexOf(l.kind) >= 0, setDecor() {},
+        },
+        './mc_carsays': { turnOf: () => null, doorsOf: () => [], DAY_NIGHT: { TAG: 1, NACHT: 2 } },
+    };
+    // 230i's own files load for real; every other request from the app folder gets its stand-in
+    const origLoad = Module._load;
+    Module._load = function (request, parent, isMain) {
+        if (parent && parent.filename && path.dirname(parent.filename) === APP) {
+            if (stubs[request]) return stubs[request];
+            if (request.indexOf('./') === 0 && MINE.indexOf(path.basename(request) + (request.endsWith('.js') ? '' : '.js')) < 0) throw new Error('unexpected require ' + request);
+        }
+        return origLoad.apply(this, arguments);
+    };
+    MINE.forEach((f) => { delete require.cache[path.join(APP, f)]; });
+    try { require(path.join(APP, 'main.js')); } finally { Module._load = origLoad; }
+
+    // ---- the kit's ctx ----
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcabin-'));
+    const canvas = new Rec(1600, 520);
+    if (opts.sketch) { canvas.sketch = true; canvas.draw = []; }
+    const h = { calls, settings, values, canvas, last: null, loops: [] };
+    const signals = {
+        watch(iface, inst, handlers, lg, o) {
+            calls.watches.push(iface);
+            (h.handlers = h.handlers || {})[iface] = handlers;
+            return Promise.resolve({ proxy: {}, shutdown: () => { calls.shutdowns++; } });
+        },
+    };
+    const ctx = {
+        app: {}, settings, log, spec, dataDir, signals,
+        ui: { image: (name, cv) => { calls.images++; if (cv.draw) h.drawn = cv.draw.slice(); h.last = { texts: cv.texts.slice(), targets: cv.targets.slice(), buttons: cv.buttons.slice(), panels: cv.panels.slice(), ops: cv.ops, tabs: cv.tabs }; return Promise.resolve(); } },
+        theme: () => THEME,
+        canvas: () => canvas,
+        loop: (name, fps, fn) => { h.loops.push(fn); return { stop() {} }; },
+        onTouch: (fn) => { h.onTouch = fn; },
+        onTab: (fn) => { h.onTab = fn; },
+        onPanic: (fn) => { h.panic = fn; },
+    };
+    h.ctx = ctx;
+    h.power = (on) => power && power(on);
+    h.started = Promise.resolve(stubs._impl.background(ctx)).then((bgd) => { ctx.background = bgd; h.bg = bgd; return stubs._impl.start(ctx); });
+    const tickAll = () => Promise.resolve(h.loops[0] ? h.loops[0]() : null);
+    h.frame = () => tickAll().then(() => new Promise((r) => setImmediate(r)));
+    h.tab = (i) => Promise.resolve(h.onTab(i)).then(() => new Promise((r) => setImmediate(r)));
+    h.find = (key) => h.last.targets.filter((x) => x.key === key)[0];
+    // a tap as the kit routes it: the app's onTouch first (a dial or slider can take it), else the target under it
+    h.press = (key) => {
+        const t = h.find(key);
+        if (!t) throw new Error('no target ' + key + ' (have ' + h.last.targets.map((x) => x.key).join(', ') + ')');
+        const x = t.x + t.w / 2, y = t.y + t.h / 2;
+        if (h.onTouch && h.onTouch(1, x, y)) { h.onTouch(3, x, y); return Promise.resolve(); }
+        return Promise.resolve(t.run()).then(() => new Promise((r) => setImmediate(r)));
+    };
+    h.touch = (phase, x, y) => h.onTouch(phase, x, y);
+    h.settle = (ms) => new Promise((r) => setTimeout(r, ms || 0));
+    return h;
+}
+
+module.exports = { load, measure, missing, pick, APP, MINE };

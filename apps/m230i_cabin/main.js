@@ -1,0 +1,407 @@
+'use strict';
+/**
+ * 230i - the ambient light in any colour, and the car's live values, in BMW M colours at 60 fps.
+ *
+ * Tabs:
+ *   Light   the colour ring and the swatches (M Light Blue, M Blue, M Red ...) for all lights, the upper or the lower
+ *           ones; brightness; an effect (solid, breathe, rainbow, fade, wave) and its speed; M split (blue up, red
+ *           down); the car's own colour back. Nothing reaches the lights until "Let 230i change the lights" is
+ *           pressed and confirmed; from then each pick goes to the car as it is made, and "Switch off" gives every
+ *           light back to the car.
+ *   Modes   a colour for each driving mode (Sport, Comfort, Eco Pro ...), the light switching with the mode
+ *   Drive   engine speed, road speed, gear, oil and coolant, the warm-up and its rev guide, g forward and sideways
+ *   Car     range and fuel, tyre pressures against the car's targets, the 12 V battery, the outside temperature
+ *   Trips   this drive and the ones before it: distance, time, average and top speed, peak g, warm-up time
+ * Only the ambient light is ever written to the car; every other page only reads.
+ *
+ * The light engine is Ambient config's (cauliflowermossgrape/idrive7-apps, MIT; see NOTICE), run from mc_bg.js.
+ */
+const mgu = require('./kit/mgu');
+const G = require('./kit/gauges');
+const { withAlpha } = require('./kit/canvas');
+const Car = require('./kit/car');
+const S = require('./scenes');
+const M = require('./mc_model');
+const U = require('./mc_units');
+const { background } = require('./mc_bg');
+
+const { W, H, TABS, P, RING, SLIDER } = M;
+const M_STRIPE = ['#1eaaff', '#0046ff', '#ff0018'];   // M light blue, M blue, M red
+const NEON_GRAD = ['#2f9bff', '#7a2bd6', '#eb1e3c'];           // neon blue -> purple -> red
+// Neon / night palette (the app themes its own pages with this; the kit files are untouched)
+const NEON = {
+    name: 'Neon Night',
+    bg: '#03040a', panelTop: '#0a1020', panelBottom: '#05080f', panelEdge: '#1b2a45',
+    tab: '#eaf4ff', track: '#0e1420', tick: '#39506e', text: '#eaf4ff', dim: '#7f93b0',
+    accent: '#2f9bff', accent2: '#6fc0ff', ok: '#2f9bff', warn: '#ffb020', crit: '#eb1e3c', cold: '#3db6ff',
+    glow: '#2f9bff55', stripes: NEON_GRAD, oil: '#eb1e3c',
+    bar: '#2f9bff', hang: '#6fc0ff', sel: '#2f9bff', selText: '#eaf4ff', marker: '#6fc0ff',
+    ramp: ['#103a6e', '#2f9bff', '#8fe0ff'],
+    hotRamp: ['#1f5fd0', '#2f9bff', '#7a2bd6', '#eb1e3c'],
+};
+
+/** A small tile glyph drawn from kit primitives (no image assets). */
+function homeGlyph(cv, kind, cx, cy, s, c, acc) {
+    const lw = Math.max(4, Math.round(s / 12));
+    if (kind === 'bulb') {
+        cv.arc(cx, cy - s * 0.06, s * 0.30, s * 0.42, 0, 360, c);
+        cv.fillRect(cx - s * 0.12, cy + s * 0.34, s * 0.24, s * 0.12, c);
+    } else if (kind === 'gauge') {
+        cv.arc(cx, cy, s * 0.34, s * 0.44, 0, 360, c);
+        cv.line(cx, cy, cx + s * 0.30, cy - s * 0.18, lw, acc);
+        cv.circle(cx, cy, lw, c);
+    } else if (kind === 'modes') {
+        cv.text('M', cx, cy + s * 0.34, s * 0.95, c, { align: 'center', font: 'bold' });
+    } else if (kind === 'car') {
+        cv.roundRect(cx - s * 0.5, cy - s * 0.02, s * 1.0, s * 0.42, s * 0.12, c);
+        cv.roundRect(cx - s * 0.30, cy - s * 0.34, s * 0.60, s * 0.36, s * 0.10, c);
+        cv.circle(cx - s * 0.30, cy + s * 0.44, s * 0.14, c);
+        cv.circle(cx + s * 0.30, cy + s * 0.44, s * 0.14, c);
+    } else if (kind === 'stop') {
+        cv.arc(cx, cy + s * 0.04, s * 0.34, s * 0.44, 0, 360, c);
+        cv.fillRect(cx - s * 0.1, cy - s * 0.52, s * 0.2, s * 0.14, c);
+        cv.line(cx, cy + s * 0.04, cx + s * 0.22, cy - s * 0.16, lw, acc);
+    }
+}
+const TPMS = 'de.bmw.infotainment.vehicle.TPMS';
+const TYRES = [['FL', 'Front left'], ['FR', 'Front right'], ['RL', 'Rear left'], ['RR', 'Rear right']];
+const CAR_DRAW_MS = 500;            // the Car and Trips pages: values that change slowly, drawn twice a second at most
+const MOVE_DRAW_MS = 250;           // a moving effect's preview on the Light page: four a second (the lights' writes share the thread)
+const POKED_MS = 5600;              // after a touch: every frame drawn this long (a pressed button lights, a confirm button's
+                                    // Confirm shows and, after 5 s, goes again; the kit arms it without the app knowing)
+
+mgu.run({
+    background,
+    async start(ctx) {
+        const { ui, settings, log } = ctx;
+        const bg = ctx.background || await background(ctx);
+        const car = new Car(ctx, ['rpm', 'speed', 'temps', 'accel', 'gear']);
+        let wall = null;
+        try { wall = require('./wallpaper').picture(); } catch (e) { wall = null; log.warn('wallpaper: ' + ((e && e.message) || e)); }
+        const units = () => settings.get('units');
+        let page = P.home, part = 'all', dirty = true, drawnAt = 0, pokedAt = 0;
+        const eng = () => bg.engineOn();
+        const on = () => bg.owner() && !!eng();
+        const redraw = () => { dirty = true; if (bg.active) bg.active(); return render(); };
+        const rounded = (v) => (G.isNum(v) ? Math.round(v) : null);
+
+        // ---- the look (the engine's control.js keeps it in the settings) ----
+        const look = () => (eng() ? eng().control.look() : { kind: 'solid', upper: { rgb: [30, 170, 255], bright: 80 }, lower: { rgb: [30, 170, 255], bright: 80 }, speed: 2 });
+        const lookOn = () => !!eng() && eng().control.on();
+        const setLook = (patch) => { if (on()) eng().control.setLook(patch); return redraw(); };
+        const setRgb = (rgb) => setLook(M.withPart(look(), part, rgb, null));
+        const setBright = (b) => setLook(M.withPart(look(), part, null, b));
+
+        // ---- the tyres, read only while the Car page shows (Warm-Up's way: its watch shut when hidden) ----
+        const tyre = { p: {}, pt: {} };
+        const tp = (o, pre, k) => { const r = o && o[pre + k + 'H']; return G.isNum(r) && r < 65532 && r > 0 ? r : null; };
+        let tyreSub = null;
+        function watchTyres(want) {
+            if (want && !tyreSub && ctx.signals && ctx.signals.watch) {
+                tyreSub = Promise.resolve(ctx.signals.watch(TPMS, '1', {
+                    statusTyrePressure: (v) => TYRES.forEach((k) => { tyre.p[k[0]] = tp(v, 'actualValuePressureTyre', k[0]); dirty = true; }),
+                    statusTargetTyrePressure: (v) => TYRES.forEach((k) => { tyre.pt[k[0]] = tp(v, 'targetPressureTyre', k[0]); dirty = true; }),
+                }, log, { pollMs: 10000 })).catch((e) => { log.warn('tyres: ' + ((e && e.message) || e)); return null; });
+            }
+            if (!want && tyreSub) {
+                const w = tyreSub; tyreSub = null;
+                w.then((r) => r && r.shutdown && r.shutdown()).catch(() => {});
+            }
+        }
+
+        // ---- drawing ----
+        const text = (cv, s, x, y, size, c, o) => cv.text(s, x, y, size, c, o);
+        const target = (cv, x, y, w, h, run, key, r) => { if (cv.own && cv.target) cv.target(x, y, w, h, () => { run(); return redraw(); }, key, r || 6); };
+        function wrap(cv, s, x, y, w, size, c, gap) {
+            const lines = [];
+            s.split(' ').forEach((word) => {
+                const last = lines.length - 1, joined = last >= 0 ? lines[last] + ' ' + word : word;
+                if (last >= 0 && cv.textWidth(joined, size) <= w) lines[last] = joined; else lines.push(word);
+            });
+            lines.forEach((l, i) => text(cv, l, x, y + i * (gap || size + 8), size, c));
+            return lines.length;
+        }
+
+        function status(cv, t, x, y) {
+            const e = eng();
+            if (!bg.owner()) return text(cv, 'The ambient light is the car\'s own. Nothing is sent to it.', x, y, 20, t.dim);
+            if (bg.others.comfort) return text(cv, 'IterioDev\'s Comfort has its ambient colour on: 230i stands aside.', x, y, 20, t.crit);
+            if (!e) return text(cv, 'Starting the light engine...', x, y, 20, t.dim);
+            const l = e.lights, n = l.lights.length;
+            const s = l.state === 'finding' ? 'Looking for the car\'s lights...'
+                : l.state === 'none' ? 'The body module did not answer yet (it is asked again every 2 minutes)'
+                    : l.state === 'car' ? 'The car\'s own colour is on'
+                        : l.blind ? 'Live in the car: one colour on all lights' : 'Live in the car: ' + n + ' lights';
+            text(cv, s, x, y, 20, l.state === 'none' ? t.warn : l.state === 'ours' ? t.text : t.dim);
+            if (l.error && l.state !== 'none') text(cv, l.error, x, y + 26, 18, t.warn);
+            return null;
+        }
+
+        function drawRing(cv, t, lk, live) {
+            const c = M.partOf(lk, part), rgb = c.rgb, b = c.bright;
+            cv.arc(RING.cx, RING.cy, RING.r, RING.R, 0, 360, '#ff0000',
+                { ramp: ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ff0000'], rampFrom: 0, rampTo: 360 });
+            if (!live) cv.arc(RING.cx, RING.cy, RING.r - 1, RING.R + 1, 0, 360, withAlpha(t.bg, 0.6));
+            cv.circle(RING.cx, RING.cy, RING.r - 18, M.hex(M.shade(rgb, b)));
+            cv.arc(RING.cx, RING.cy, RING.r - 18, RING.r - 16, 0, 360, withAlpha('#ffffff', 0.25));
+            const fg = G.onColour(M.hex(M.shade(rgb, b)));
+            text(cv, String(Math.round(b)) + '%', RING.cx, RING.cy + 16, 44, fg, { align: 'center', font: 'num' });
+            text(cv, part === 'all' ? 'All lights' : part === 'upper' ? 'Upper lights' : 'Lower lights', RING.cx, RING.cy - 44, 20, fg, { align: 'center' });
+            const sat = (Math.max.apply(null, rgb) - Math.min.apply(null, rgb)) / Math.max(1, Math.max.apply(null, rgb));
+            if (sat > 0.3) {
+                const pt = M.ringPoint(S.hueOf(rgb));
+                cv.circle(pt[0], pt[1], 25, '#ffffff');
+                cv.circle(pt[0], pt[1], 19, M.hex(rgb));
+            }
+        }
+
+        function drawLight(cv, t) {
+            const lk = look(), live = on();
+            G.panel(cv, t, 24, 44, 560, 468, 'Colour');
+            drawRing(cv, t, lk, live);
+            G.panel(cv, t, 600, 44, 976, 468, 'Ambient light');
+            if (!live) {
+                wrap(cv, '230i can set any colour on your ambient light, a look for each driving mode and soft effects. ' +
+                    'Each colour you pick then goes to the car at once. Only one ambient app at a time: if Ambient config or ' +
+                    'IterioDev\'s Ambient Light is installed, remove it first, or the two will fight over the lights.', 632, 116, 900, 22, t.text, 32);
+                G.button(cv, t, 632, 300, 520, 64, 'Let 230i change the lights', () => bg.setOwner(true).then(redraw),
+                    { primary: true, confirm: true, key: 'owner-on' });
+                text(cv, 'Press twice: the second press confirms.', 632, 396, 18, t.dim);
+                status(cv, t, 632, 480);
+                return;
+            }
+            const e = eng(), comfort = bg.others.comfort;
+            G.segment(cv, t, 632, 84, 500, 52, M.PARTS.map((p) => ({ label: p[1], on: part === p[0], key: 'part-' + p[0], run: () => { part = p[0]; return redraw(); } })));
+            if (lookOn()) G.button(cv, t, 1152, 84, 392, 52, 'Car\'s own colour', () => { e.control.carColour(); return redraw(); }, { key: 'car-colour' });
+            else G.button(cv, t, 1152, 84, 392, 52, 'Turn my colour on', () => setLook({}), { primary: true, key: 'look-on' });
+            G.segment(cv, t, 632, 152, 912, 52, M.EFFECTS.map((f) => ({ label: f[1], on: lk.kind === f[0], key: 'fx-' + f[0], busy: comfort,
+                run: () => setLook({ kind: f[0] }) })));
+            // brightness
+            const c = M.partOf(lk, part), bx = M.sliderX(c.bright);
+            text(cv, 'Brightness', SLIDER.x, SLIDER.y - 10, 20, t.dim);
+            cv.roundRect(SLIDER.x, SLIDER.y + 12, SLIDER.w, 12, 6, withAlpha('#ffffff', 0.14));
+            cv.rampRect(SLIDER.x, SLIDER.y + 12, Math.max(12, bx - SLIDER.x), 12, 6, [M.hex(M.shade(c.rgb, 5)), M.hex(c.rgb)]);
+            cv.circle(bx, SLIDER.y + 18, 20, withAlpha(t.bg, 0.8));
+            cv.circle(bx, SLIDER.y + 18, 16, '#ffffff');
+            // swatches
+            const sel = M.swatchOf(c.rgb);
+            M.swatchRects().forEach((r) => {
+                const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+                if (sel === r.name) cv.circle(cx, cy, r.w / 2 + 6, '#ffffff');
+                cv.circle(cx, cy, r.w / 2, M.hex(r.rgb));
+                text(cv, r.name, cx, r.y + r.h + 24, 16, sel === r.name ? t.text : t.dim, { align: 'center' });
+                if (!comfort) target(cv, r.x - 8, r.y - 8, r.w + 16, r.h + 40, () => setRgb(r.rgb), 'sw-' + r.name, r.w / 2);
+            });
+            // the last row: M split, the speed of a moving effect, switch off
+            G.button(cv, t, 632, 430, 250, 48, 'M split', () => setLook({ kind: 'solid',
+                upper: { rgb: M.M_SPLIT.upper.slice(), bright: lk.upper.bright }, lower: { rgb: M.M_SPLIT.lower.slice(), bright: lk.lower.bright } }),
+            { key: 'm-split', busy: comfort });
+            if (e.lights.state === 'none') {
+                G.button(cv, t, 898, 430, 380, 48, 'Look for the lights again', () => e.lookAgain().then(redraw), { key: 'look-again' });
+            } else if (S.moves(lk)) {
+                G.segment(cv, t, 898, 430, 380, 48, M.SPEEDS.map((s) => ({ label: s[1], on: (lk.speed || 2) === s[0], key: 'sp-' + s[0], run: () => setLook({ speed: s[0] }) })));
+            } else {
+                text(cv, 'Changes go to the car as you pick them', 898, 462, 18, t.dim);
+            }
+            G.button(cv, t, 1294, 430, 250, 48, 'Switch off', () => bg.setOwner(false).then(redraw), { confirm: true, key: 'owner-off', color: t.warn });
+            status(cv, t, 632, 500);
+        }
+
+        function drawModes(cv, t) {
+            const live = on(), e = eng(), lk = look();
+            G.panel(cv, t, 24, 44, 1552, 468, 'Colour by driving mode');
+            if (!live) {
+                text(cv, 'Switch the light on in the Light tab first: this page then sets a colour for each driving mode.', 56, 120, 22, t.dim);
+                return;
+            }
+            const follow = settings.get('follow') !== false;
+            G.button(cv, t, 56, 84, 330, 48, follow ? 'By driving mode: on' : 'By driving mode: off', () => settings.set('follow', !follow, 'user'), { primary: follow, key: 'tog-follow' });
+            const pulse = settings.get('sportPulse') === true, welcome = settings.get('welcome') === true;
+            G.button(cv, t, 402, 84, 250, 48, 'Sport pulse', () => settings.set('sportPulse', !pulse, 'user'), { primary: pulse, key: 'tog-pulse' });
+            G.button(cv, t, 668, 84, 280, 48, 'Welcome sweep', () => settings.set('welcome', !welcome, 'user'), { primary: welcome, key: 'tog-welcome' });
+            const now = bg.ambient.mode(), modes = bg.ambient.modes().slice(0, 5);
+            modes.forEach((m, i) => {
+                const y = 152 + i * 70, cur = m === now || m === (bg.ambient.variant && bg.ambient.variant()) || m === (bg.ambient.mActive && bg.ambient.mActive());
+                const ml = e.control.modeLook(m), orig = e.control.modeOriginal(m);
+                if (cur) { cv.circle(70, y + 26, 9, t.sel || t.accent); }
+                text(cv, M.MODE_NAMES[m] || m, 92, y + 34, 24, cur ? t.text : t.dim);
+                G.segment(cv, t, 340, y, 420, 52, [
+                    { label: 'My colour', on: !ml && !orig, key: 'mode-' + m + '-own', run: () => { e.control.setModeLook(m, null); return redraw(); } },
+                    { label: 'BMW\'s', on: orig, key: 'mode-' + m + '-bmw', run: () => { e.control.setModeLook(m, 'original'); return redraw(); } },
+                ]);
+                const sel = ml ? M.swatchOf(ml.upper.rgb) : null;
+                M.SWATCHES.forEach((s, k) => {
+                    const cx = 812 + k * 92, cy = y + 26;
+                    if (sel === s[0]) cv.circle(cx, cy, 29, '#ffffff');
+                    cv.circle(cx, cy, 24, M.hex(s[1]));
+                    target(cv, cx - 36, cy - 32, 72, 64, () => e.control.setModeLook(m, M.solidLook(s[1], lk.upper.bright, lk.speed)), 'mode-' + m + '-' + k, 30);
+                });
+            });
+            if (!modes.length) text(cv, 'Waiting for the car to say its driving mode...', 92, 190, 22, t.dim);
+        }
+
+        function drawDrive(cv, t) {
+            const d = car.data(), u = units(), e = bg.engine;
+            const red = e.redline(), max = e.scaleMax();
+            G.panel(cv, t, 24, 44, 560, 468, 'Engine speed');
+            G.radial(cv, t, 304, 300, 196, { value: d.rpm, min: 0, max, ticks: Math.round(max / 500), majorEvery: 2, tickDiv: 1000, label: 'RPM',
+                limit: red, zones: [{ from: red, to: max, color: 'crit' }] });
+            // speed and gear
+            G.panel(cv, t, 600, 44, 440, 468, d.demo ? 'Speed (demo data)' : 'Speed');
+            const sp = U.speed(d.speed, u);
+            G.readout(cv, t, 820, 96, { value: G.isNum(sp) ? Math.round(G.smooth('spd', sp)) : null, size: 150, align: 'center' });
+            text(cv, U.speedUnit(u), 820, 254, 28, t.dim, { align: 'center' });
+            G.gear(cv, t, 820, 476, { gear: d.gear, stage: d.stage, size: 200 });
+            // temperatures, the warm-up, g
+            G.panel(cv, t, 1056, 44, 520, 468, 'Warm-up');
+            const lo = u === 'metric' ? [40, 150] : [100, 300];
+            G.bar(cv, t, 1080, 80, 472, 100, { label: 'Oil', value: rounded(U.temp(d.oil, u)), min: lo[0], max: lo[1], unit: U.tempUnit(u), color: 'oil' });
+            G.bar(cv, t, 1080, 190, 472, 100, { label: 'Coolant', value: rounded(U.temp(d.coolant, u)), min: lo[0], max: lo[1], unit: U.tempUnit(u), color: 'cold' });
+            const warm = Number(settings.get('warmOil')) || 80, w = M.warmState(d.oil, d.coolant, warm);
+            G.pill(cv, t, 1080, 304, 472, 44, w.text, { color: w.tone === 'ok' ? 'accent2' : w.tone });
+            const guide = M.revGuide(d.oil, warm, e.value('coldLimit', { diesel: 3000, petrol: 3500 }), red);
+            if (w.state === 'cold' || w.state === 'warming') text(cv, 'Keep under ' + M.commas(guide) + ' rpm until the oil is warm', 1080, 384, 20, t.text);
+            else text(cv, 'The oil counts as warm from ' + (u === 'metric' ? warm + ' °C' : rounded(U.temp(warm, u)) + ' °F (' + warm + ' °C)'), 1080, 384, 20, t.dim);
+            const gf = (v) => (G.isNum(v) ? (v >= 0 ? '+' : '') + v.toFixed(2) : '--');
+            text(cv, 'G forward ' + gf(d.gLong) + '   G sideways ' + gf(d.gLat), 1080, 430, 20, t.dim);
+            text(cv, 'Only reads the car', 1080, 490, 16, withAlpha(t.dim, 0.8));
+        }
+
+        function drawCar(cv, t) {
+            const v = bg.live, u = units(), now = Date.now();
+            const val = (k) => (M.stale(v.at[k], now, 60000) ? null : v[k]);
+            G.panel(cv, t, 24, 44, 760, 228, 'Range and fuel');
+            G.readout(cv, t, 56, 96, { label: 'Range', value: rounded(U.dist(val('range'), u)), unit: U.distUnit(u), size: 64 });
+            G.readout(cv, t, 420, 96, { label: 'Fuel', value: rounded(val('fuel')), unit: '%', size: 64 });
+            G.panel(cv, t, 24, 284, 760, 228, 'Car');
+            G.readout(cv, t, 56, 330, { label: '12 V battery', value: rounded(val('soc12')), unit: '%', size: 64 });
+            G.readout(cv, t, 420, 330, { label: 'Outside', value: rounded(U.temp(val('outside'), u)), unit: U.tempUnit(u), size: 64 });
+            G.panel(cv, t, 800, 44, 776, 468, 'Tyre pressure, against the car\'s target');
+            TYRES.forEach((k, i) => {
+                const x = 832 + (i % 2) * 370, y = 100 + Math.floor(i / 2) * 190, s = M.tyreState(tyre.p[k[0]], tyre.pt[k[0]]);
+                text(cv, k[1], x, y, 20, t.dim);
+                text(cv, s.pct === null ? '--' : String(s.pct), x, y + 80, 64, s.state === 'low' ? t.crit : s.state === 'high' ? t.warn : t.text, { font: 'num' });
+                if (s.pct !== null) text(cv, '%', x + cv.textWidth(String(s.pct), 64, { font: 'num' }) + 8, y + 80, 28, t.dim);
+                text(cv, s.state === 'low' ? 'Low' : s.state === 'high' ? 'High' : s.state === 'ok' ? 'OK' : 'No reading yet', x, y + 116, 20,
+                    s.state === 'low' ? t.crit : s.state === 'high' ? t.warn : t.dim);
+            });
+            text(cv, 'The car\'s own tyre warning always comes first. Only reads the car.', 832, 490, 16, t.dim);
+        }
+
+        function drawTrips(cv, t) {
+            const u = units(), list = bg.drives.drives(), d = list[0];
+            G.panel(cv, t, 24, 44, 760, 468, d && d.live ? 'This drive' : 'Last drive');
+            if (!d || !d.s) { text(cv, 'Each drive shows here once the engine has run.', 56, 120, 22, t.dim); }
+            else {
+                const s = d.s, mv = G.isNum(s.moving) ? s.moving * 1000 : null;
+                const rows = [['Distance', U.dist(s.km, u), U.distUnit(u), 1], ['Moving', null, U.clock(mv), 0],
+                    ['Average', U.speed(s.vAvg, u), U.speedUnit(u), 0], ['Top speed', U.speed(s.vMax, u), U.speedUnit(u), 0]];
+                rows.forEach((r, i) => {
+                    const x = 56 + (i % 2) * 360, y = 96 + Math.floor(i / 2) * 150;
+                    if (r[1] === null && r[0] === 'Moving') G.readout(cv, t, x, y, { label: r[0], text: r[2], size: 64 });
+                    else G.readout(cv, t, x, y, { label: r[0], value: G.isNum(r[1]) ? Number(r[1].toFixed(r[3])) : null, decimals: r[3], unit: r[2], size: 64 });
+                });
+                const g2 = (v) => (G.isNum(v) ? v.toFixed(2) : '--');
+                text(cv, 'Peak g: forward ' + g2(s.gFwd) + ', braking ' + g2(s.gBrake) + ', sideways ' + g2(s.gSide), 56, 420, 20, t.text);
+                text(cv, G.isNum(s.warm) ? 'Oil warm after ' + U.clock(s.warm * 1000) : 'Started warm, or no oil reading', 56, 456, 20, t.dim);
+            }
+            G.panel(cv, t, 800, 44, 776, 468, 'Earlier drives');
+            const rows = list.slice(1, 7);
+            if (!rows.length) text(cv, 'None yet', 832, 120, 20, t.dim);
+            rows.forEach((x, i) => {
+                const y = 112 + i * 54, s = x.s || {};
+                const when = new Date(x.at), day = (when.getMonth() + 1) + '/' + when.getDate() + ' ' + when.getHours() + ':' + ('0' + when.getMinutes()).slice(-2);
+                text(cv, day, 832, y, 20, t.dim);
+                const km = U.dist(s.km, u);
+                text(cv, (G.isNum(km) ? km.toFixed(1) : '--') + ' ' + U.distUnit(u), 1040, y, 20, t.text);
+                const top = U.speed(s.vMax, u);
+                text(cv, 'top ' + (G.isNum(top) ? Math.round(top) : '--') + ' ' + U.speedUnit(u), 1200, y, 20, t.text);
+                text(cv, U.clock(G.isNum(s.moving) ? s.moving * 1000 : null), 1440, y, 20, t.dim);
+            });
+            G.button(cv, t, 1330, 452, 220, 44, 'Clear drives', () => { bg.drives.reset(); return redraw(); }, { confirm: true, key: 'drives-reset', color: t.warn });
+        }
+
+        function drawHome(cv, t) {
+            if (wall) cv.picture(wall, 0, 0, W, H, 0);
+            else cv.card(0, 0, W, H, 0, [[0, '#0a1422'], [1, '#04070e']]);
+            if (wall) cv.roundRect(24, 44, 224, 100, 18, withAlpha('#060b16', 0.72));
+            cv.rampRect(40, 54, 58, 54, 4, NEON_GRAD, 40, 58);
+            text(cv, '230i', 40 + 3 * 16 + 22, 96, 42, t.text, { font: 'bold' });
+            text(cv, 'M Edition', 40 + 3 * 16 + 24, 128, 22, t.dim);
+            const tiles = [
+                { label: 'Lights', page: P.light, sub: 'Ambient colour', glyph: 'bulb' },
+                { label: 'Drive', page: P.drive, sub: 'Revs \u00b7 boost \u00b7 g', glyph: 'gauge' },
+                { label: 'Modes', page: P.modes, sub: 'Colour by mode', glyph: 'modes' },
+                { label: 'Car', page: P.car, sub: 'Range \u00b7 tyres', glyph: 'car' },
+                { label: 'Trips', page: P.trips, sub: '0-60 \u00b7 drive log', glyph: 'stop' },
+            ];
+            const n = tiles.length, margin = 36, gutter = 22, tw = Math.floor((W - 2 * margin - (n - 1) * gutter) / n), ty = 168, th = 300;
+            tiles.forEach((tile, i) => {
+                const x = margin + i * (tw + gutter), cx = x + tw / 2;
+                cv.roundRect(x, ty, tw, th, 22, withAlpha('#060b16', 0.72));
+                cv.strokeRoundRect(x, ty, tw, th, 22, 1.5, withAlpha('#2f9bff', 0.45));
+                cv.rampRect(x, ty, tw, 10, 5, NEON_GRAD, x, tw);
+                homeGlyph(cv, tile.glyph, cx, ty + 104, 96, t.text, t.crit);
+                text(cv, tile.label, cx, ty + th - 74, 34, t.text, { align: 'center', font: 'bold' });
+                text(cv, tile.sub, cx, ty + th - 38, 18, t.dim, { align: 'center' });
+                const pidx = tile.page;
+                target(cv, x, ty, tw, th, () => { page = pidx; watchTyres(page === P.car); }, 'home-' + tile.label, 22);
+            });
+        }
+
+        const PAGES = [drawHome, drawLight, drawModes, drawDrive, drawCar, drawTrips];
+        async function render() {
+            const t = NEON, cv = ctx.canvas(W, H).clear(t.bg);
+            if (page >= TABS.length) page = 0;
+            PAGES[page](cv, t);
+            G.frame(cv, t, TABS, page, [page === P.drive && car.data().demo && { text: 'DEMO' }]);
+            dirty = false; drawnAt = Date.now();
+            await ui.image('MAIN_GFX', cv);
+        }
+
+        // ---- touch: the ring and the slider follow a finger (the rest are the kit's buttons) ----
+        let drag = null;                    // { what: 'ring' | 'slider', at, x, y, timer }
+        const dragApply = () => {
+            if (!drag) return null;
+            drag.at = Date.now(); clearTimeout(drag.timer); drag.timer = null;
+            return drag.what === 'ring' ? setRgb(S.hsv(S.snapHue(M.hueAt(drag.x, drag.y)), 1, 1)) : setBright(M.brightAt(drag.x));
+        };
+        if (ctx.onTouch) {
+            ctx.onTouch((phase, x, y) => {
+                if (phase === 1) {
+                    pokedAt = Date.now();
+                    drag = null;
+                    if (page !== P.light || !on() || bg.others.comfort) return false;
+                    const what = M.ringAt(x, y) ? 'ring' : M.sliderAt(x, y) ? 'slider' : null;
+                    if (!what) return false;
+                    drag = { what, at: 0, x, y, timer: null };
+                    dragApply();
+                    return true;
+                }
+                if (!drag) return false;
+                drag.x = x; drag.y = y;
+                if (phase === 3) { dragApply(); clearTimeout(drag.timer); drag = null; return true; }
+                const wait = drag.at + M.DRAG_MS - Date.now();
+                if (wait <= 0) dragApply(); else if (!drag.timer) drag.timer = setTimeout(dragApply, wait);
+                return true;
+            });
+        }
+        if (ctx.onTab) ctx.onTab((i) => { page = i; watchTyres(page === P.car); return redraw(); });
+
+        bg.events.on('change', () => { dirty = true; });
+        bg.ambient.on('change', () => { dirty = true; });
+        bg.others.on('change', () => { dirty = true; });
+        settings.onChange(() => { dirty = true; });
+
+        // the Drive page every display frame (its dials glide at 60 fps); the others when something changed
+        const tick = () => {
+            const now = Date.now();
+            if (page === P.drive || now - pokedAt < POKED_MS) return render();
+            if ((page === P.car || page === P.trips) && now - drawnAt >= CAR_DRAW_MS) return render();
+            if (page === P.light && on() && S.moves(look()) && now - drawnAt >= MOVE_DRAW_MS) return render();
+            return dirty ? render() : null;
+        };
+        ctx.loop('MAIN', 8, tick);
+        render().then(() => log.info('first frame done')).catch((e) => log.warn('first render: ' + e));
+    },
+});
