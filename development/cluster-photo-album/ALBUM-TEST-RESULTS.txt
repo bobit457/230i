@@ -1,0 +1,4 @@
+PASS wrong selector, demo, stale state, movement and unavailable provider fail closed
+Parked photo album ready.
+PASS all three BMW images transmitted in order, byte-exact; loop after 45 seconds
+PASS stationary state lost: stops and drops dedicated layer

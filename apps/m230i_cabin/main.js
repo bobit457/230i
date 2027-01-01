@@ -24,6 +24,7 @@ const S = require('./scenes');
 const M = require('./mc_model');
 const U = require('./mc_units');
 const { background } = require('./mc_bg');
+const {createAlbumControl}=require('./cluster_album_control');
 
 const { W, H, TABS, P, RING, SLIDER } = M;
 const M_STRIPE = ['#1eaaff', '#0046ff', '#ff0018'];   // M light blue, M blue, M red
@@ -80,6 +81,7 @@ mgu.run({
         try { wall = require('./wallpaper').picture(); } catch (e) { wall = null; log.warn('wallpaper: ' + ((e && e.message) || e)); }
         const units = () => settings.get('units');
         let page = P.home, part = 'all', dirty = true, drawnAt = 0, pokedAt = 0;
+        const albumControl=createAlbumControl(ctx,car,()=>{dirty=true;});
         const eng = () => bg.engineOn();
         const on = () => bg.owner() && !!eng();
         const redraw = () => { dirty = true; if (bg.active) bg.active(); return render(); };
@@ -328,6 +330,8 @@ mgu.run({
             cv.rampRect(40, 54, 58, 54, 4, NEON_GRAD, 40, 58);
             text(cv, '230i', 40 + 3 * 16 + 22, 96, 42, t.text, { font: 'bold' });
             text(cv, 'M Edition', 40 + 3 * 16 + 24, 128, 22, t.dim);
+            G.button(cv,t,910,54,620,50,albumControl.enabled()?'Cluster Photo Album: On':'Cluster Photo Album: Off',()=>{albumControl.toggle();return redraw();},{key:'cluster-photo-toggle',confirm:!albumControl.enabled()});
+            text(cv,albumControl.status(),1220,134,17,t.dim,{align:'center'});
             const tiles = [
                 { label: 'Lights', page: P.light, sub: 'Ambient colour', glyph: 'bulb' },
                 { label: 'Drive', page: P.drive, sub: 'Revs \u00b7 boost \u00b7 g', glyph: 'gauge' },
@@ -345,7 +349,7 @@ mgu.run({
                 text(cv, tile.label, cx, ty + th - 74, 34, t.text, { align: 'center', font: 'bold' });
                 text(cv, tile.sub, cx, ty + th - 38, 18, t.dim, { align: 'center' });
                 const pidx = tile.page;
-                target(cv, x, ty, tw, th, () => { page = pidx; watchTyres(page === P.car); }, 'home-' + tile.label, 22);
+                target(cv, x, ty, tw, th, () => { if(albumControl.enabled())albumControl.stop(); page = pidx; watchTyres(page === P.car); }, 'home-' + tile.label, 22);
             });
         }
 
@@ -386,7 +390,7 @@ mgu.run({
                 return true;
             });
         }
-        if (ctx.onTab) ctx.onTab((i) => { page = i; watchTyres(page === P.car); return redraw(); });
+        if (ctx.onTab) ctx.onTab((i) => { if(i!==P.home&&albumControl.enabled())albumControl.stop(); page = i; watchTyres(page === P.car); return redraw(); });
 
         bg.events.on('change', () => { dirty = true; });
         bg.ambient.on('change', () => { dirty = true; });
@@ -405,3 +409,4 @@ mgu.run({
         render().then(() => log.info('first frame done')).catch((e) => log.warn('first render: ' + e));
     },
 });
+

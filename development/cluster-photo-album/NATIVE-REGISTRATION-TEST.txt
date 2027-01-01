@@ -1,0 +1,37 @@
+I cluster-demo: dcsm: DCSM provider available
+I cluster-demo: dcsm: content 43204978 offered in category 43100301 (scene 0x4d4755004978)
+I cluster-demo: target m230iphoto: parked in slot 0x291a88d
+I cluster-demo: dcsm: content 43204978: canvas 2240x896, rect 2240x896@0,0, safe 612x527@814,170, layout 0
+I cluster-demo: dcsm: content 43204978 ready
+I cluster-demo: dcsm: content 43204978 shown
+I cluster-demo: target m230iphoto: shown, after 390 ms parked
+W cluster-demo: target m230iphoto: renderer subscription not observable: no RAMSES subscription line read since start; shown targets are not verified
+I cluster-demo: dcsm: content 43204978 hidden
+I cluster-demo: target m230iphoto: parked in slot 0x291a88d
+W cluster-demo: INCIDENT target m230iphoto lost: parked behind other content, since-shown 6 s
+I cluster-demo: dcsm: content 43204978 shown
+I cluster-demo: target m230iphoto: shown, after 500 ms parked
+W cluster-demo: INCIDENT target m230iphoto back after 500 ms, shown again by the display
+I cluster-demo: dcsm: content 43204978: offer stopping
+I cluster-demo: dcsm: content 43204978: offer stopped
+PASS fixture bytes exact size
+PASS test drop-in glob accepted
+loaded /tmp/230i-widget-config/m230iphoto.conf
+PASS actual drop-in parser accepts widget config
+PASS ID8 target configuration loads
+PASS dedicated non-focused widget exists
+PASS real native compositor initializes
+PASS native image layer accepted
+PASS no offer before pixels supplied
+PASS exact RGBA payload accepted
+PASS ID8 offer is parked and never requests focus
+PASS driver-selected widget shown
+PASS visible texture exactly matches photo bytes
+PASS visible photo rectangle confined to center
+PASS no repeat pixel writes over five simulated seconds
+PASS no map created, no focus requests, no unrelated DCSM content
+PASS KOMBI hide parks photo without forcing it back
+PASS can select photo again
+PASS closing client withdraws its own offer
+PASS withdraw completed, dedicated target idle
+ALL LOCAL ID8 SIMULATION CHECKS PASSED

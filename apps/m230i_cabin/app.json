@@ -2,12 +2,12 @@
   "id": "m230i_cabin",
   "title": "230i",
   "description": "Ambient light in any colour (per upper and lower lights, effects, a colour per driving mode), plus live engine, warm-up, car status and trip pages, in BMW M colours at 60 fps. Read-only apart from the ambient light, which it changes only after you switch that on in the app.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "vendor": "custom",
   "loggingId": "OAC7",
   "iconGlyph": "MC",
-  "mguHmi": ["ID7", "ID8"],
-  "requires": { "idrive7-renderd": "2.1.18" },
+  "mguHmi": ["ID8"],
+  "requires": { "idrive7-renderd": "2.1.18", "m230i-photo-widget": "0.1.0", "cluster-render": "0.11.13" },
   "autostart": true,
   "signals": {
     "de.bmw.body.interiorillumination.AmbientLight": {
@@ -74,7 +74,7 @@
     },
     "de.bmw.infrastructure.VehicleInformation": {
       "_optional": "the gear",
-      "statusGearboxDrive": "s",
+      "statusGearboxDrive": "rs",
       "DataPowerTrain2": "s"
     },
     "de.bmw.infotainment.KombiIF": {
@@ -132,3 +132,4 @@
     { "key": "demo", "label": "Demo data", "type": "choice", "default": "auto", "options": [["auto", "Auto"], ["on", "Always"], ["off", "Never"]] }
   ]
 }
+
