@@ -1,8 +1,8 @@
 {
   "id": "m230i_cabin",
   "title": "230i",
-  "description": "Ambient light in any colour (per upper and lower lights, effects, a colour per driving mode), plus live engine, warm-up, car status and trip pages, in BMW M colours at 60 fps. Read-only apart from the ambient light, which it changes only after you switch that on in the app.",
-  "version": "1.0.1",
+  "description": "Ambient light in any colour (per upper and lower lights, effects, a colour per driving mode), plus live engine, warm-up, car status and trip pages, in BMW M colours at 60 fps. An Exhaust page opens or closes the exhaust flap, hands it back to the car or follows the driving mode. Read-only apart from the ambient light and the exhaust flap, which it changes only after you switch each on in the app.",
+  "version": "1.1.0",
   "vendor": "custom",
   "loggingId": "OAC7",
   "iconGlyph": "MC",
@@ -126,6 +126,11 @@
     { "key": "restore", "label": "Own colour back after a driving mode", "type": "bool", "default": true, "hidden": true },
     { "key": "drive", "label": "Steering wheel on the", "type": "choice", "default": "lhd", "options": [["lhd", "Left (left-hand drive)"], ["rhd", "Right (right-hand drive)"]] },
 
+    {"key": "arm", "label": "Exhaust flap", "type": "choice", "default": "off", "options": [["off", "Disarmed · simulated (safe)"], ["on", "Armed · actuates the real valve"]]},
+    {"key": "hold", "label": "Exhaust flap: hold Open / Close", "type": "choice", "default": "on", "options": [["on", "On · sent again every 15 s"], ["fast", "On · sent again every 5 s (open sooner after start)"], ["off", "Off · the car takes over after ~20 s"]]},
+    {"key": "openAtStart", "label": "Exhaust flap: open after every start", "type": "choice", "default": "off", "when": {"arm": ["on"], "hold": ["on", "fast"]}, "options": [["off", "Off"], ["on", "On · the flap opens by itself"]]},
+    {"key": "closeLimit", "label": "Exhaust flap: Close hands back above", "type": "choice", "default": "4000", "options": [["2500", "2,500 rpm"], ["3000", "3,000 rpm"], ["3500", "3,500 rpm"], ["4000", "4,000 rpm"], ["4500", "4,500 rpm"], ["5000", "5,000 rpm"], ["5500", "5,500 rpm"], ["off", "Never (not recommended)"]]},
+    {"key": "tuner", "label": "Exhaust flap: tuning software", "type": "choice", "default": "off", "options": [["off", "BMW’s own flap command (stock, BM3, MG Flasher)"], ["mhd", "MHD · its own flap setting"]]},
     { "key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour", "options": [["m_tricolour", "M Tricolour"], ["m_red", "M Red"], ["ice", "Ice White"], ["amber", "Night Amber"]] },
     { "key": "layout", "label": "Layout", "type": "choice", "default": "full", "options": [["full", "Full screen"], ["standard", "Standard"]] },
     { "key": "renderer", "label": "Drawing", "type": "choice", "default": "auto", "options": [["auto", "GPU 60 fps (default)"], ["software", "Software"]] },

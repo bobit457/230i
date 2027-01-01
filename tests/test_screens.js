@@ -283,6 +283,53 @@ const hasText = (h, re) => h.last.texts.some((t) => re.test(t.s));
         ok(!!h.calls.radial, 'Home: the Drive tile opens the Drive page');
     }
 
+    // ===== 8. the Exhaust page: Disarmed until confirmed here, then Open / Close / Car's own / Drive mode =====
+    {
+        const h = H.load();
+        await h.started;
+        await h.tab(6);
+        await h.frame();
+        ok(h.calls.flap && h.calls.flap.armed === false, 'Exhaust: Disarmed by default');
+        ok(hasText(h, /Disarmed: nothing is sent to the car/), 'Exhaust: says nothing is sent');
+        ok(h.last.buttons.some((b) => b.key === 'flap-arm' && b.confirm && b.primary), 'Exhaust: the switch-on button asks to confirm');
+        ok(!h.last.targets.some((x) => /^flap-(open|close|oem|drive)$/.test(x.key)), 'Exhaust, Disarmed: no flap buttons to press');
+        layoutOk(h, 'Exhaust (Disarmed)');
+        await h.press('flap-arm');
+        ok(h.calls.flap.arms.length === 0, 'Exhaust: a first press only asks to confirm');
+        await h.frame();
+        await h.press('flap-arm');
+        ok(h.calls.flap.arms.join() === 'true', 'Exhaust: the second press arms it');
+        await h.frame();
+        ok(['flap-open', 'flap-close', 'flap-oem', 'flap-drive', 'flap-disarm'].every((k) => !!h.find(k)), 'Exhaust, Armed: the four modes and the switch-off');
+        ok(hasText(h, /Armed: the engine unit answers/), 'Exhaust, Armed: says the engine unit answers');
+        layoutOk(h, 'Exhaust (Armed)');
+        for (const [k, m] of [['flap-open', 'OPEN'], ['flap-close', 'CLOSED'], ['flap-oem', 'OEM'], ['flap-drive', 'DRIVE']]) {
+            await h.press(k); await h.frame();
+            ok(h.calls.flap.presses[h.calls.flap.presses.length - 1] === m, 'Exhaust: ' + k + ' asks for ' + m);
+            ok(h.last.buttons.some((b) => b.key === k && b.primary), 'Exhaust: ' + k + ' lit once chosen');
+        }
+        await h.press('flap-disarm'); await h.frame();
+        ok(h.calls.flap.arms.join() === 'true,false' && h.calls.flap.armed === false, 'Exhaust: switched off by its button');
+        ok(!h.last.targets.some((x) => /^flap-(open|close|oem|drive)$/.test(x.key)), 'Exhaust, switched off: no flap buttons again');
+    }
+    {
+        const h = H.load({ flapArmed: true, flapView: { confirmed: 'UNKNOWN', dme: null, blocked: true, note: { text: 'Close paused above 4,000 rpm \u00b7 the car has the flap', warn: true } } });
+        await h.started;
+        await h.tab(6);
+        await h.frame();
+        ok(hasText(h, /looking for the engine unit/) && hasText(h, /Close paused above 4,000 rpm/), 'Exhaust: searching and the rpm guard are said');
+        ok(!hasText(h, /does not take the flap command/), 'Exhaust: no engine unit yet is not called a refusal');
+        layoutOk(h, 'Exhaust (searching)');
+    }
+    {
+        const h = H.load({ flapArmed: true, flapView: { confirmed: 'UNKNOWN', accepted: false, blocked: true } });
+        await h.started;
+        await h.tab(6);
+        await h.frame();
+        ok(hasText(h, /does not take the flap command/) && hasText(h, /no read-back/), 'Exhaust: a refusing engine unit and an unconfirmed ask are said');
+        layoutOk(h, 'Exhaust (refused)');
+    }
+
     console.log((fails ? 'FAILED ' : 'ok ') + (checks - fails) + '/' + checks + ' checks (screens, the light switch)');
     process.exit(fails ? 1 : 0);      // (the light engine's retry timers would keep the test running)
 })().catch((e) => { console.log('FAIL crashed: ' + (e && e.stack || e)); process.exit(1); });

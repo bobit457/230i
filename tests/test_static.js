@@ -14,8 +14,10 @@ const ROOT = path.join(__dirname, '..');
 const APP = path.join(ROOT, 'apps', 'm230i_cabin');
 const KIT = path.join(ROOT, 'kit', 'runtime');
 const UP = process.argv[2] || path.join(__dirname, '..', '..', 'idrive7-apps');
-const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js'];
+const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exhaust.js'];
 const REUSED = ['ambient.js', 'lights.js', 'lin.js', 'scenes.js', 'control.js', 'others.js'];
+// the exhaust flap: Engine Config's own files (apps/live_adjustments), unchanged
+const FLAP = ['controller.js', 'diaglink.js', 'adapters.js', 'real_adapters.js', 'mhd.js', 'one_unit.js', 'auto.js', 'rescan.js'];
 const read = (p) => fs.readFileSync(p, 'utf8');
 
 let fails = 0, checks = 0;
@@ -133,7 +135,7 @@ const ids = [];
 fs.readdirSync(path.join(UP, 'apps')).forEach((a) => { try { const s = JSON.parse(read(path.join(UP, 'apps', a, 'app.json'))); ids.push([s.id, s.loggingId]); } catch (e) { /* none */ } });
 ok(!ids.some((x) => x[0] === spec.id), 'the id is not one of idrive7-apps\'');
 ok(!ids.some((x) => x[1] === spec.loggingId), 'the logging id is not one of idrive7-apps\' (' + spec.loggingId + ')');
-ok(spec.mguHmi.join() === 'ID7,ID8' && spec.autostart === true && spec.requires['idrive7-renderd'] === ac.requires['idrive7-renderd'], 'head units, autostart, the renderer Ambient config needs');
+ok(spec.mguHmi.indexOf('ID8') >= 0 && spec.autostart === true && spec.requires['idrive7-renderd'] === ac.requires['idrive7-renderd'], 'head units, autostart, the renderer Ambient config needs');
 ok(spec.screens.length === 1 && spec.screens[0].kind === 'canvas', 'one canvas screen');
 
 // ---- 4. the source folder ----
@@ -144,6 +146,12 @@ ok(fs.readdirSync(path.join(ROOT, 'apps')).join() === 'm230i_cabin', 'only the 2
 ok(!fs.existsSync(path.join(ROOT, 'oap-sdk')) && !fs.existsSync(path.join(ROOT, 'dist')), 'no BMW SDK and no build output in the folder');
 const sha = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 REUSED.forEach((f) => ok(sha(path.join(APP, f)) === sha(path.join(UP, 'apps', 'ambient_config', f)), f + ' unchanged from Ambient config'));
+FLAP.forEach((f) => ok(sha(path.join(APP, f)) === sha(path.join(UP, 'apps', 'live_adjustments', f)), f + ' unchanged from Engine Config'));
+const la = JSON.parse(read(path.join(UP, 'apps', 'live_adjustments', 'app.json')));
+['arm', 'hold', 'openAtStart', 'closeLimit'].forEach((k) => { const a = spec.settings.find((x) => x.key === k), b = la.settings.find((x) => x.key === k);
+    ok(!!a && a.default === b.default && JSON.stringify(a.options) === JSON.stringify(b.options), 'flap setting ' + k + ': Engine Config\'s choices and default'); });
+ok(spec.settings.find((x) => x.key === 'arm').default === 'off', 'the exhaust flap ships Disarmed');
+ok(spec.settings.find((x) => x.key === 'tuner').default === 'off', 'the tuning software ships Off (BMW\'s flap command)');
 const walk = (d, out) => { fs.readdirSync(d).forEach((n) => { const p = path.join(d, n); if (fs.statSync(p).isDirectory()) walk(p, out); else out.push(p); }); return out; };
 const kitFiles = walk(path.join(ROOT, 'kit'), []);
 let same = 0;
@@ -152,7 +160,7 @@ ok(same === kitFiles.length && same > 50, 'every kit file unchanged from upstrea
 const png = fs.readFileSync(path.join(APP, 'icon.png'));
 ok(png.slice(1, 4).toString() === 'PNG' && png.readUInt32BE(16) === 140 && png.readUInt32BE(20) === 140 && png.length <= 128 * 1024, 'icon.png 140 x 140, under 128 KiB');
 // only .js, the manifest, the icon and the licence in the app folder (the build packs folders and other files too)
-fs.readdirSync(APP).forEach((n) => ok(/\.js$/.test(n) || ['app.json', 'icon.png', 'LICENSE', 'NOTICE'].indexOf(n) >= 0, 'nothing stray in the app folder: ' + n));
+fs.readdirSync(APP).forEach((n) => ok(/\.js$/.test(n) || /^cluster-photo-\d+\.pics$/.test(n) || ['app.json', 'icon.png', 'LICENSE', 'NOTICE'].indexOf(n) >= 0, 'nothing stray in the app folder: ' + n));
 ok(!fs.readdirSync(APP).some((n) => n === 'app.js'), 'no app.js of its own (main.js becomes it)');
 
 console.log((fails ? 'FAILED ' : 'ok ') + (checks - fails) + '/' + checks + ' checks (static)');

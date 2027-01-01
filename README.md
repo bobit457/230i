@@ -19,12 +19,35 @@ Head unit only. Nothing here draws on the instrument cluster or touches a safety
 - **Car**: range, fuel, tyre pressures against the car's targets, 12 V battery, outside temperature.
 - **Trips**: each drive's distance, time, average and top speed, peak g and warm-up time.
 
-Everything except the ambient light only reads the car.
+- **Exhaust**: the exhaust flap Open, Closed, back to the car's own control, or following the driving mode
+  (Sport open, Comfort and Adaptive the car's own, Eco Pro closed). Nothing reaches the car until you press
+  **Let 230i move the exhaust flap** and then **Confirm**. See [Exhaust flap](#exhaust-flap).
+
+Everything except the ambient light and the exhaust flap only reads the car.
 
 | Home | Drive |
 |---|---|
 | ![Home](screenshots/home.png) | ![Drive](screenshots/drive-later.png) |
 | ![Lights](screenshots/lights.png) | ![Car](screenshots/car.png) |
+| ![Exhaust](screenshots/exhaust.png) | ![Exhaust, armed](screenshots/exhaust-armed.png) |
+
+## Exhaust flap
+
+The flap belongs to the engine computer (DME, diagnostic address `0x12`). The page uses Engine Config's own flap code
+from [idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps) (`apps/live_adjustments`), unchanged:
+BMW's job `2F 60FD 03 03E8` open, `2F 60FD 03 2328` closed, `2F 60FD 00` back to the car. With **Exhaust flap:
+tuning software** set to MHD, it uses MHD's own flap setting instead (`2F 02 00 / 01 / 02`).
+
+- **Ships Disarmed:** while Disarmed nothing is sent and no diagnostic link to the engine is opened. The page arms it
+  with a second press; **Give the flap back and switch off** sends the hand-back first, then disarms.
+- **Close hands back above 4,000 rpm** (2,500 to 5,500 or Never, in Settings), and whenever there is no live engine
+  speed, so the engine can open the flap when it needs to.
+- **Hold:** the engine lets a tester's command go after about 20 s, so Open and Close are sent again every 15 s
+  (or 5 s, or off).
+- **Stop all** (the kit's) hands the flap back and holds every other command until it ends.
+- Engine Config tested the command on a G20 320i (B48) and one other MG1 car. It has not been run on a G42 230i yet.
+
+An open flap is louder; noise rules differ by place.
 
 ## Install over the air (MGU Store)
 
@@ -75,13 +98,14 @@ in the car's app list.
 ```sh
 git clone https://github.com/cauliflowermossgrape/idrive7-apps ../idrive7-apps
 node tests/test_model.js            # page maths and units
-node tests/test_screens.js          # every screen and the light switch
+node tests/test_screens.js          # every screen, the light switch and the Exhaust page
+node tests/test_exhaust.js          # the exhaust flap (Engine Config's own tests + the wiring)
 node tests/test_static.js ../idrive7-apps   # Node 8 rules, kit unchanged from upstream
 ```
 
 ## Checked here and still needs the car
 
-Checked: the tests above pass (292, 3,522 and 340 checks), and every page renders in the kit's own emulator
+Checked: the tests above pass (292, 3,761, 389 and 70 checks), and every page renders in the kit's own emulator
 (`screenshots/`), placed in the iDrive 8 screen (2880 × 960, app area 0,76 2880 × 764).
 
 Still needs the car: the head unit's own build and install, the real GPU drawing, and the ambient light

@@ -24,6 +24,7 @@ const S = require('./scenes');
 const M = require('./mc_model');
 const U = require('./mc_units');
 const { background } = require('./mc_bg');
+const { exhaust } = require('./mc_exhaust');
 const {createAlbumControl}=require('./cluster_album_control');
 
 const { W, H, TABS, P, RING, SLIDER } = M;
@@ -76,12 +77,14 @@ mgu.run({
     async start(ctx) {
         const { ui, settings, log } = ctx;
         const bg = ctx.background || await background(ctx);
-        const car = new Car(ctx, ['rpm', 'speed', 'temps', 'accel', 'gear']);
+        const car = new Car(ctx, ['rpm', 'speed', 'temps', 'accel', 'gear', 'condition']);
         let wall = null;
         try { wall = require('./wallpaper').picture(); } catch (e) { wall = null; log.warn('wallpaper: ' + ((e && e.message) || e)); }
         const units = () => settings.get('units');
         let page = P.home, part = 'all', dirty = true, drawnAt = 0, pokedAt = 0;
         const albumControl=createAlbumControl(ctx,car,()=>{dirty=true;});
+        // the exhaust flap (mc_exhaust.js): nothing goes to the car until it is Armed on the Exhaust page
+        const flap = exhaust(ctx, car, () => { dirty = true; });
         const eng = () => bg.engineOn();
         const on = () => bg.owner() && !!eng();
         const redraw = () => { dirty = true; if (bg.active) bg.active(); return render(); };
@@ -353,7 +356,45 @@ mgu.run({
             });
         }
 
-        const PAGES = [drawHome, drawLight, drawModes, drawDrive, drawCar, drawTrips];
+        // ---- the Exhaust page: Engine Config's flap (mc_exhaust.js), Disarmed until switched on here ----
+        const FLAP_WORD = { OPEN: 'Open', CLOSED: 'Closed', OEM: 'Car\u0027s own', UNKNOWN: 'Not known' };
+        const FLAP_BUTTONS = [['OPEN', 'Open', 'flap-open'], ['CLOSED', 'Close', 'flap-close'], ['OEM', 'Car\u0027s own', 'flap-oem'], ['DRIVE', 'Drive mode', 'flap-drive']];
+        function drawExhaust(cv, t) {
+            const v = flap.view();
+            G.panel(cv, t, 24, 44, 760, 468, 'Exhaust flap');
+            const word = v.confirmed && v.confirmed !== 'UNKNOWN' ? FLAP_WORD[v.confirmed] : v.armed ? FLAP_WORD[v.desired] || 'Not known' : 'Simulated';
+            text(cv, word, 56, 190, 72, v.confirmed === 'OPEN' ? t.crit : t.text, { font: 'bold' });
+            const src = !v.armed ? 'Disarmed: nothing is sent to the car'
+                : v.panicked ? 'Stop all is on: the car has the flap'
+                : v.dme ? 'Armed: the engine unit answers' : 'Armed: looking for the engine unit';
+            text(cv, src, 56, 250, 22, v.armed ? t.text : t.dim);
+            if (v.armed && v.confirmed === 'UNKNOWN' && v.accepted !== null && v.desired) text(cv, 'Asked for: ' + (FLAP_WORD[v.desired] || v.desired) + ' (no read-back)', 56, 290, 20, t.dim);
+            if (v.note) text(cv, v.note.text, 56, 330, 20, v.note.warn ? t.warn : t.dim);
+            if (v.armed && v.dme && v.blocked) text(cv, 'This engine unit does not take the flap command', 56, 370, 20, t.warn);
+            else if (v.error) text(cv, String(v.error).slice(0, 70), 56, 370, 20, t.warn);
+            if (v.busy) text(cv, 'Sending\u2026', 56, 410, 20, t.dim);
+            text(cv, 'Only changes the exhaust flap. Everything else here only reads the car.', 56, 480, 18, t.dim);
+            G.panel(cv, t, 800, 44, 776, 468, v.armed ? 'Choose' : 'Switch it on');
+            if (!v.armed) {
+                wrap(cv, '230i can open or close the exhaust flap, give it back to the car, or follow the driving mode ' +
+                    '(Sport open, Comfort and Adaptive the car\u0027s own, Eco Pro closed). Above the engine speed set in Settings, ' +
+                    'Close hands the flap back to the car. Nothing reaches the car until you switch it on.', 832, 116, 712, 21, t.text, 30);
+                G.button(cv, t, 832, 330, 520, 64, 'Let 230i move the exhaust flap', () => flap.setArmed(true).then(redraw),
+                    { primary: true, confirm: true, key: 'flap-arm' });
+                text(cv, 'Press twice: the second press confirms.', 832, 428, 18, t.dim);
+                return;
+            }
+            FLAP_BUTTONS.forEach((b, i) => {
+                const x = 832 + (i % 2) * 362, y = 96 + Math.floor(i / 2) * 96;
+                G.button(cv, t, x, y, 346, 72, b[1], () => flap.press(b[0]).then(redraw),
+                    { primary: v.selected === b[0], key: b[2], busy: v.panicked && b[0] !== 'OEM' });
+            });
+            G.button(cv, t, 832, 312, 708, 60, 'Give the flap back and switch off', () => flap.setArmed(false).then(redraw),
+                { key: 'flap-disarm', color: t.warn });
+            text(cv, 'Hold, open after every start and the Close limit are in Settings.', 832, 420, 18, t.dim);
+        }
+
+        const PAGES = [drawHome, drawLight, drawModes, drawDrive, drawCar, drawTrips, drawExhaust];
         async function render() {
             const t = NEON, cv = ctx.canvas(W, H).clear(t.bg);
             if (page >= TABS.length) page = 0;

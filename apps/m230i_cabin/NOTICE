@@ -13,5 +13,10 @@ Adapted: apps/m230i_cabin/mc_bg.js wires the light engine as Ambient config's ba
 light show and flasher lever), and reads each drive and the car's status as Warm-Up does (apps/warmup).
 mc_model.js revGuide() is Warm-Up's limitFor().
 
+The exhaust flap, from Engine Config (apps/live_adjustments) of the same repository and commit, unchanged:
+  apps/m230i_cabin/{controller.js, diaglink.js, adapters.js, real_adapters.js, mhd.js, one_unit.js, auto.js, rescan.js}.
+Adapted: apps/m230i_cabin/mc_exhaust.js wires them as Engine Config's main.js does (without its tune, xDrive,
+steering-wheel and data-log parts). tests/test_exhaust.js carries Engine Config's own flap tests.
+
 The kit's fonts carry their own licences (kit/runtime/fonts/OFL-*.txt).
 No BMW SDK or firmware file is in this folder: the head unit takes them from its own firmware when it builds the app.

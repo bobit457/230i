@@ -199,6 +199,20 @@ function load(opts) {
             hueOf: () => 200, snapHue: (h) => h, moves: (l) => !!l && ['breathing', 'rainbow', 'fade', 'wave'].indexOf(l.kind) >= 0, setDecor() {},
         },
         './mc_carsays': { turnOf: () => null, doorsOf: () => [], DAY_NIGHT: { TAG: 1, NACHT: 2 } },
+        // the cluster photo album: its own code, not run here (a stand-in that stays off)
+        './cluster_album_control': { createAlbumControl: () => ({ enabled: () => false, status: () => 'Off', toggle() {}, stop() {} }) },
+        // the exhaust flap: its own test is tests/test_exhaust.js; here a stand-in that records what the page asks
+        './mc_exhaust': { exhaust: (c, car, changed) => {
+            const f = calls.flap = { presses: [], arms: [], armed: !!opts.flapArmed, selected: 'OEM' };
+            return {
+                armed: () => f.armed,
+                press: (m) => { f.presses.push(m); f.selected = m; return Promise.resolve(null); },
+                setArmed: (on) => { f.arms.push(on); f.armed = !!on; return Promise.resolve(null); },
+                view: () => Object.assign({ requested: 'OEM', accepted: null, confirmed: f.armed ? 'OEM' : 'UNKNOWN', comm: 'OK', busy: false,
+                    error: null, simulated: !f.armed, blocked: false, dme: f.armed ? '0F1234' : null, armed: f.armed, selected: f.selected,
+                    desired: f.selected === 'DRIVE' ? 'OEM' : f.selected, note: null, panicked: false }, opts.flapView || {}),
+            };
+        } },
     };
     // 230i's own files load for real; every other request from the app folder gets its stand-in
     const origLoad = Module._load;
