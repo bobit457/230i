@@ -26,7 +26,7 @@ function startClusterAlbum(options) {
     if (!options || typeof options.readStationaryState!=='function') throw new Error('Verified stationary state required');
     const now=options.clock ? options.clock.now : Date.now;
     return start({
-        socket:options.socket,client:options.client,clock:options.clock,onStopped:options.onStopped,onReady:options.onReady,
+        socket:options.socket,client:options.client,clock:options.clock,onStopped:options.onStopped,onReady:options.onReady,onDiagnostic:options.onDiagnostic,
         intervalSeconds:options.intervalSeconds===undefined?15:options.intervalSeconds,
         album:frames(options.directory),
         isParked:()=>stationary(options.readStationaryState(),now())
