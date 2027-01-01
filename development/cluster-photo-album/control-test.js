@@ -9,9 +9,9 @@ async function scenario(kind){
   const fake={data:()=>({speed:sp,stage:stage,demo}),subs:{},onSample:f=>{sampled=f;}};
   fake.subs[speed]={sub:{available:true,proxy:{getValue:async()=>{if(reject)throw Error('unavailable');return {speedVehicleCentreOfGravity:sp};}}}};
   fake.subs[gear]={sub:{available:true,proxy:{getValue:async()=>({statusActualStageDrive:stage})}}};
-  const ctx={ui:{isVisible:()=>vis,hasFocus:()=>focus,onVisible:f=>{seen=f;},onFocus:f=>{focused=f;}},onPanic:f=>{panic=f;}};
+  const ctx={signals:{loadConfig:i=>({fields:i===speed?{statusCarSpeed2:{getter:1}}:{statusGearboxDrive:{getter:1}}})},ui:{isVisible:()=>vis,hasFocus:()=>focus,onVisible:f=>{seen=f;},onFocus:f=>{focused=f;}},onPanic:f=>{panic=f;}};
   const c=createAlbumControl(ctx,fake,()=>{}, {start:opts=>{
-    started++;assert(opts.readStationaryState().stage==='P');
+    started++;assert(opts.readStationaryState().stage==='P');opts.onReady();
     return{stop:()=>{stopped++;opts.onStopped();}};
   }});
   if(kind==='motion')sp=1;
@@ -21,6 +21,7 @@ async function scenario(kind){
   if(kind==='getter failed')reject=true;
   if(kind==='hidden')vis=false;
   c.toggle();await wait();await wait();
+  if(kind==='getter failed')await new Promise(r=>setTimeout(r,3300));
   if(['motion','neutral','demo','lost provider','getter failed','hidden'].includes(kind)){
     assert.strictEqual(started,0);assert(!c.enabled());
   }else{

@@ -51,23 +51,23 @@ function start(options) {
     const cr = new ClusterRender(APP, options.socket);
     let ref = 0;
     let closed = false;
-    function stop() {
+    function stop(reason) {
         if (closed) return;
         closed = true;
         clearTimer();
         if (ref) cr.drop(ref);
         ref = 0;
         cr.close();
-        if (typeof options.onStopped === 'function') options.onStopped();
+        if (typeof options.onStopped === 'function') options.onStopped(reason);
     }
     cr.on('ready', () => {
         if (closed) return;
-        if (!parked()) { stop(); return; }
+        if (!parked()) { stop('Park state lost'); return; }
         const target = cr.targets.split(',').find(x => x === TARGET + ':2240x896');
         if (cr.backend !== 'id8' || !target) {
             // Never fall back to map, panel, HUD, guide or another app's widget.
             console.error('Refused: not an ID8 renderer with the dedicated m230iphoto target.');
-            stop();
+            stop('dedicated ID8 target missing');
             return;
         }
         if (!ref) {
@@ -82,7 +82,7 @@ function start(options) {
             catch (e) { console.error('Image load failed: ' + e.message); }
             if (!uploaded) {
                 console.error('Refused: image layer or upload invalid');
-                stop();
+                stop('image upload failed');
                 return;
             }
         }
@@ -90,7 +90,7 @@ function start(options) {
             nextAt = clock.now() + seconds * 1000;
             timer = clock.setInterval(() => {
                 if (closed || !ref) { clearTimer(); return; }
-                if (!parked()) { stop(); return; }
+                if (!parked()) { stop('Park state lost'); return; }
                 if (album.length <= 1 || clock.now() < nextAt) return;
                 index = (index + 1) % album.length;
                 try {
@@ -99,10 +99,11 @@ function start(options) {
                 nextAt = clock.now() + seconds * 1000;
             }, 250);
         }
+        if (typeof options.onReady === 'function') options.onReady();
         console.log(album ? 'Parked photo album ready.' : 'One static image provided to dedicated widget.');
     });
     cr.on('disconnected', () => {
-        if (album) { stop(); return; }
+        if (album) { stop('renderer disconnected'); return; }
         clearTimer();
         // Prevent the client replaying a layer before checking the next hello.
         if (ref) cr.drop(ref);
@@ -110,9 +111,9 @@ function start(options) {
     });
     cr.on('refused', (op, id, reason) => {
         console.error('Renderer refused ' + op + ': ' + reason);
-        stop();
+        stop('renderer refused image');
     });
-    cr.on('quarantine', reason => { if (reason) stop(); });
+    cr.on('quarantine', reason => { if (reason) stop('renderer quarantine'); });
     cr.connect();
     return { stop: stop };
 }

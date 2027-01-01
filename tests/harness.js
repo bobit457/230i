@@ -202,6 +202,7 @@ function load(opts) {
         './mc_stats': { stats: () => { calls.stats = (calls.stats || 0) + 1; return () => {}; } },
         './mc_carsays': { turnOf: () => null, doorsOf: () => [], DAY_NIGHT: { TAG: 1, NACHT: 2 } },
         // the cluster photo album: its own code, not run here (a stand-in that stays off)
+        './cluster_park_signals': { withParkEvidence: Car => Car },
         './cluster_album_control': { createAlbumControl: () => ({ enabled: () => false, status: () => 'Off', toggle() {}, stop() {} }) },
         // the exhaust flap: its own test is tests/test_exhaust.js; here a stand-in that records what the page asks
         './mc_exhaust': { exhaust: (c, car, changed) => {
