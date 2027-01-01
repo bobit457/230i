@@ -294,7 +294,17 @@ class Display {
         const tabs = (base.tabs || []).slice();
         const settings = this.own() && this.hasSettings() ? tabs.push('Settings') - 1 : -1;
         const sel = this.sheet && this.sheet.settings ? settings : this.sheet ? -1 : base.sel;
-        return { tabs, sel, badges: base.badges || [], settings };
+        // (230i: bare, a page the app draws up through the header row itself, iDrive 8 only: no header drawn, no tabs
+        // to turn through; Settings still opens with openSettings)
+        const bare = !!base.bare && !this.sheet && !HMI.status.h;
+        return { tabs, sel, badges: base.badges || [], settings, bare };
+    }
+    /** (230i) Open the settings, as the Settings tab does: true when it could (the kit runs the screen). */
+    openSettings() {
+        const tl = this._tabList();
+        if (tl.settings < 0) return false;
+        this._openTab(tl.settings);
+        return true;
     }
     /** Open header tab i: the app's page, or the settings (Settings tab). */
     _openTab(i) {
@@ -311,7 +321,7 @@ class Display {
      */
     _ring() {
         const tl = this._tabList();
-        const tabs = tl.tabs.length > 1 || tl.settings >= 0 ? tl.tabs.map((x, i) => ({ k: 'tab:' + i, tab: i })) : [];
+        const tabs = !tl.bare && (tl.tabs.length > 1 || tl.settings >= 0) ? tl.tabs.map((x, i) => ({ k: 'tab:' + i, tab: i })) : [];
         const scroll = this.pageScroll && this.onScroll ? [{ k: 'scroll', scroll: true }] : [];
         const tgts = (this.pageTargets || []).map((q) => ({ k: 'tgt:' + q.key, tgt: q }));
         const top = this.pageScroll && this.pageScroll.y != null ? this.pageScroll.y : -Infinity;
@@ -905,12 +915,15 @@ class Display {
         // compact header in the HMI strip's own black, only as wide as its name, tabs and badges:
         // right of it the HMI's strip shows through (radio station, phone signal, status icons)
         const hx = HMI.left - pl.x;
-        const end = G.header(c, Object.assign({}, t, { bg: HMI.headBg }), hx, 0, HMI.status.x - pl.x - hx, FULL.headH,
+        // (230i: a bare page, _tabList, draws the header row itself: no header, no strip over it)
+        const bare = !!tb.bare && !this.sheet && !HMI.status.h;
+        if (bare) c.tabRects = [];
+        const end = bare ? 0 : G.header(c, Object.assign({}, t, { bg: HMI.headBg }), hx, 0, HMI.status.x - pl.x - hx, FULL.headH,
             this.screen.title || this.spec.title, tb.tabs, tb.sel, tb.badges, true, true);
         // the HMI's own title is in the strip under the header: a narrower header (a sheet: no tabs) stays
         // as wide as the app's widest, so none of that title shows beside it
-        if (!this.sheet) this.headMax = Math.max(this.headMax || 0, end);
-        const sx = this.headEnd = Math.min(HMI.status.x - pl.x, Math.ceil(Math.max(end, this.headMax || 0)));
+        if (!this.sheet && !bare) this.headMax = Math.max(this.headMax || 0, end);
+        const sx = this.headEnd = bare ? 0 : Math.min(HMI.status.x - pl.x, Math.ceil(Math.max(end, this.headMax || 0)));
         if (sx > end) { c.fillRect(end, 0, sx - end, FULL.headH - 2, HMI.headBg); c.fillRect(end, FULL.headH - 2, sx - end, 2, G.withAlpha('#ffffff', 0.22)); }
         // the tab the controller is on (the kit holds it: Display._ccu)
         const ft = this.focusTab != null && (!this.sheet || this.sheetHead) && (c.tabRects || []).find((q) => q.i === this.focusTab);
@@ -949,8 +962,10 @@ class Display {
             c.strokeRoundRect(fx - 4, fy - 4, fw + 8, fh + 8, fr + 4, 2.5, '#ffffff');
         }
         // the strip's bottom edge continues under the see-through part
-        c.fillRect(sx, 0, W - sx, FULL.headH, HMI.headBg);
-        c.fillRect(sx, FULL.headH - 2, W - sx, 2, G.withAlpha('#ffffff', 0.22));
+        if (!bare) {
+            c.fillRect(sx, 0, W - sx, FULL.headH, HMI.headBg);
+            c.fillRect(sx, FULL.headH - 2, W - sx, 2, G.withAlpha('#ffffff', 0.22));
+        }
         // slim bar: each label over its HMI button
         const by = H - this.barH();
         const btns = this.buttons().map((b) => ({ id: b.id, label: b.label, x: b.x - this.barOff - pl.x, w: b.w }));

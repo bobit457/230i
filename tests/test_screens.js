@@ -26,7 +26,9 @@ function layoutOk(h, what) {
     // buttons' labels fit their boxes
     f.buttons.forEach((b) => {
         const size = b.seg ? Math.min(20, Math.max(17, b.h * 0.46)) : b.h * 0.42;
-        ok(H.measure(b.label, size, 'label') <= b.w - 12, what + ': the label "' + b.label + '" fits its button (' + Math.round(H.measure(b.label, size, 'label')) + ' in ' + Math.round(b.w) + ')');
+        // (a segment's label as the kit draws it: bold, spaced 0.3, 8 px clear each side; a button's as before)
+        const lw = b.seg ? H.measure(b.label, size, 'bold') + 0.3 * Math.max(0, b.label.length - 1) : H.measure(b.label, size, 'label');
+        ok(lw <= b.w - (b.seg ? 16 : 12), what + ': the label "' + b.label + '" fits its button (' + Math.round(lw) + ' in ' + Math.round(b.w) + ')');
         ok(b.x >= 0 && b.x + b.w <= 1600 && b.y >= 44 && b.y + b.h <= 520, what + ': the button "' + b.label + '" is on the page');
     });
     // nothing to press overlaps something else to press
@@ -288,7 +290,7 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
     // the tiles' pictures (mc_tiles.js): each file there and whole; the tile's line under it; the old tile without one
     {
         const zlib = require('zlib');
-        ['lights', 'drive', 'modes', 'car', 'trips'].forEach((n) => {
+        ['lights', 'drive', 'modes', 'car', 'trips', 'exhaust'].forEach((n) => {
             const f = path.join(H.APP, 'home-tile-' + n + '.pics');
             const b = fs.existsSync(f) ? zlib.inflateSync(fs.readFileSync(f)) : null;
             ok(!!b && b.length === 448 * 448 * 4, 'Home: home-tile-' + n + '.pics is 448 x 448 RGBA');
@@ -304,6 +306,106 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
         await g.frame();
         ok(tileName(g) && hasText(g, /^Ambient colour$/), 'Home: without pictures, the drawn tiles come back');
         layoutOk(g, 'Home (no pictures)');
+    }
+
+    // 1.1.9: Home has no tabs at the top (the pages a tile opens have them, Home first), an Exhaust tile, and on a screen
+    // wider than the page (iDrive 8, cv.place) it uses the width: all in what the screen shows, nothing past it
+    {
+        const h = H.load();
+        await h.started;
+        await h.frame();
+        ok(!h.last.tabs, 'Home: no tab row drawn (' + JSON.stringify(h.last.tabs) + ')');
+        ok(h.last.targets.some((x) => x.key === 'home-Exhaust'), 'Home: an Exhaust tile');
+        ok(hasText(h, /^Off$/) && hasText(h, /^Tap to switch it on$/), 'Home, flap Disarmed: the tile says Off');
+        ok(!h.last.targets.some((x) => /^home-flap-/.test(x.key)), 'Home, flap Disarmed: no flap buttons on Home');
+        await h.press('home-Exhaust');
+        await h.frame();
+        ok(hasText(h, /Disarmed: nothing is sent to the car/), 'Home: the Exhaust tile opens the Exhaust page');
+        ok(h.last.tabs && h.last.tabs.tabs.join() === 'Home,Lights,Modes,Drive,Car,Trips,Exhaust' && h.last.tabs.sel === 6, 'an inner page: every tab, Home first, its own lit (' + JSON.stringify(h.last.tabs) + ')');
+        ok(h.calls.flap.presses.length === 0 && h.calls.flap.arms.length === 0, 'Home: the Exhaust tile only opens the page (nothing sent)');
+        await h.tab(0);
+        await h.frame();
+        ok(!h.last.tabs, 'back on Home with the Home tab: no tabs again');
+        // Lights: Interior and Exterior, one tab, a switch on both parts
+        await h.tab(1);
+        await h.frame();
+        ok(h.last.buttons.some((b) => b.key === 'lights-interior' && b.on) && h.last.buttons.some((b) => b.key === 'lights-exterior' && !b.on), 'Lights: Interior lit, Exterior beside it');
+        layoutOk(h, 'Lights (Interior)');
+        await h.press('lights-exterior');
+        await h.frame();
+        ok(h.last.panels.some((q) => /^Sequence: /.test(q.title)), 'Lights > Exterior: the sequencer');
+        ok(h.last.tabs.sel === 1 && h.last.buttons.some((b) => b.key === 'lights-exterior' && b.on), 'Lights > Exterior: the Lights tab lit, Exterior on the switch');
+        layoutOk(h, 'Lights (Exterior)');
+        await h.press('lights-interior');
+        await h.frame();
+        ok(h.last.panels.some((q) => q.title === 'Colour'), 'Lights > Interior: back to the ambient light');
+    }
+    {
+        const h = H.load({ flapArmed: true });
+        await h.started;
+        await h.frame();
+        layoutOk(h, 'Home (flap switched on)');
+        ok(h.last.targets.some((x) => x.key === 'home-flap-open') && h.last.targets.some((x) => x.key === 'home-flap-oem'), 'Home, flap switched on: Open and Car\'s own');
+        ok(!h.last.targets.some((x) => /^home-flap-(close|drive)$/.test(x.key)), 'Home: only Open and Car\'s own (the rest on the Exhaust page)');
+        ok(hasText(h, /^Car's own$/), 'Home: the tile says the flap\'s state');
+        await h.press('home-flap-open');
+        await h.frame();
+        ok(h.calls.flap.presses.join() === 'OPEN', 'Home: Open goes to the flap as the Exhaust page\'s Open does');
+        ok(h.last.buttons.some((b) => b.key === 'home-flap-open' && b.primary), 'Home: Open lit once chosen');
+        await h.press('home-flap-oem');
+        ok(h.calls.flap.presses.join() === 'OPEN,OEM', 'Home: Car\'s own hands the flap back');
+        ok(h.calls.flap.arms.length === 0, 'Home never switches the flap on or off');
+        const p = H.load({ flapArmed: true, flapView: { panicked: true } });
+        await p.started;
+        await p.frame();
+        ok(!p.last.targets.some((x) => /^home-flap-/.test(x.key)) && hasText(p, /^Stop all is on$/), 'Home, Stop all on: no flap buttons');
+    }
+    {
+        const h = H.load();
+        await h.started;
+        h.canvas.place = { x: 0, y: 76, w: 2880, h: 764, full: true, scale: 1.419, ox: 305, oy: 26 };
+        h.canvas.chrome = { tabs: null };
+        await h.tab(0);
+        await h.frame();
+        ok(h.canvas.chrome.tabs && h.canvas.chrome.tabs.bare === true && h.canvas.chrome.tabs.tabs.length === 0, 'Home, iDrive 8: asks the kit for no header (bare)');
+        ok(h.last.targets.some((x) => x.key === 'home-settings'), 'Home, iDrive 8: its own Settings button');
+        await h.press('home-settings');
+        ok(h.calls.openSettings === 1, 'Home: Settings opens the settings');
+        await h.tab(0);
+        await h.frame();
+        const M = require(path.join(H.APP, 'mc_model')), R = M.shownRect(h.canvas.place);
+        ok(R.x0 < -200 && R.x1 > 1800, 'iDrive 8: the screen shows about 215 page px each side (' + R.x0 + '..' + R.x1 + ')');
+        h.last.texts.forEach((t) => { if (t.s.trim()) ok(t.x >= R.x0 && t.x + t.w <= R.x1 && t.y - t.size * 0.8 >= R.top && t.y <= 520, 'Home, iDrive 8: "' + t.s + '" on the screen'); });
+        h.last.targets.forEach((x) => ok(x.x >= R.x0 && x.x + x.w <= R.x1 && x.y >= R.top && x.y + x.h <= 520, 'Home, iDrive 8: ' + x.key + ' on the screen'));
+        ok(R.free && R.top < -10 && h.last.texts.some((t) => t.s === '230i' && t.y < 60), 'Home, iDrive 8: the title up in the header row');
+        const tl = h.last.targets.filter((x) => /^home-[A-Z]/.test(x.key)).sort((a, b) => a.x - b.x);
+        ok(tl.length === 6 && tl[0].x < 0 && tl[5].x + tl[5].w > 1600, 'Home, iDrive 8: the six tiles use the width past the page both sides');
+        ok(tl.every((x, i) => !i || x.x >= tl[i - 1].x + tl[i - 1].w + 10), 'Home, iDrive 8: the tiles apart');
+        const album = h.last.buttons.find((b) => b.key === 'cluster-photo-toggle');
+        const setb = h.last.buttons.find((b) => b.key === 'home-settings');
+        ok(album && setb && setb.x + setb.w <= R.x1 && setb.x + setb.w > 1600 && album.x + album.w < setb.x, 'Home, iDrive 8: Settings at the right edge, the photo album switch beside it');
+        await h.tab(3);
+        await h.frame();
+        ok(!!h.calls.radial && !h.canvas.chrome.tabs.bare, 'the Drive page still draws as before, with the header');
+        h.canvas.place = null; h.canvas.chrome = null;
+    }
+    // the rows in Settings: Health and the short QR log (the kit's full one stays)
+    {
+        const h = H.load();
+        await h.started;
+        const rows = (h.rows || []).map((r) => r.label);
+        ok(rows.join() === 'Health,QR log: short', 'Settings: Health and QR log: short (' + rows.join() + ')');
+        const sh = h.rows[0].open();
+        ok(sh && typeof sh.draw === 'function' && sh.title === 'Health' && sh.press() === 'close' && sh.back() === 'close', 'Settings > Health: a sheet, Back closes it');
+    }
+    // the wallpaper's edge colour (main.js fills the screen beside the picture with it) is the picture's own edges
+    {
+        const zlib = require('zlib'), D = require(path.join(H.APP, 'wallpaper_data')), b = zlib.inflateSync(Buffer.from(D.b64, 'base64'));
+        const edge = fs.readFileSync(path.join(H.APP, 'wallpaper.js'), 'utf8').match(/const edge = '#([0-9a-f]{6})'/)[1];
+        const hex = (x, y) => { const i = (y * D.w + x) * 4; return [b[i], b[i + 1], b[i + 2]].map((v) => ('0' + v.toString(16)).slice(-2)).join(''); };
+        let same = true;
+        for (let y = 0; y < D.h; y++) if (hex(0, y) !== edge || hex(D.w - 1, y) !== edge) same = false;
+        ok(same, 'Home: the grey beside the M logo picture is the colour of its left and right edges (#' + edge + ')');
     }
 
     // ===== 8. the Exhaust page: Disarmed until confirmed here, then Open / Close / Car's own / Drive mode =====

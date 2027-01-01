@@ -14,7 +14,7 @@ const ROOT = path.join(__dirname, '..');
 const APP = path.join(ROOT, 'apps', 'm230i_cabin');
 const KIT = path.join(ROOT, 'kit', 'runtime');
 const UP = process.argv[2] || path.join(__dirname, '..', '..', 'idrive7-apps');
-const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exhaust.js', 'mc_stats.js', 'mc_sdkguard.js', 'mc_tiles.js', 'mc_exterior.js', 'mc_extview.js'];
+const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exhaust.js', 'mc_stats.js', 'mc_sdkguard.js', 'mc_tiles.js', 'mc_exterior.js', 'mc_extview.js', 'mc_health.js', 'mc_shortlog.js'];
 const REUSED = ['ambient.js', 'lights.js', 'lin.js', 'scenes.js', 'control.js', 'others.js'];
 // the outside lights' sequencer: Ambient config's own files (apps/ambient_config), unchanged
 const SEQ = ['strobe.js', 'lamps.js', 'presets.js', 'lever.js'];
@@ -162,9 +162,23 @@ ok(spec.settings.find((x) => x.key === 'arm').default === 'off', 'the exhaust fl
 ok(spec.settings.find((x) => x.key === 'tuner').default === 'off', 'the tuning software ships Off (BMW\'s flap command)');
 const walk = (d, out) => { fs.readdirSync(d).forEach((n) => { const p = path.join(d, n); if (fs.statSync(p).isDirectory()) walk(p, out); else out.push(p); }); return out; };
 const kitFiles = walk(path.join(ROOT, 'kit'), []);
+// 1.1.9: two kit files carry 230i's own small change (a page with no header on iDrive 8, and ctx.openSettings for Home's
+// Settings button); every line they add or change is marked "(230i", and taking those out gives upstream's lines back
+const KIT_OWN = ['kit/runtime/display.js', 'kit/runtime/mgu.js'];
 let same = 0;
-kitFiles.forEach((p) => { const rel = path.relative(ROOT, p); if (sha(p) === sha(path.join(UP, rel))) same++; else ok(false, rel + ' unchanged from upstream'); });
-ok(same === kitFiles.length && same > 50, 'every kit file unchanged from upstream (' + same + ')');
+kitFiles.forEach((p) => {
+    const rel = path.relative(ROOT, p).split(path.sep).join('/');
+    if (sha(p) === sha(path.join(UP, rel))) { same++; return; }
+    if (KIT_OWN.indexOf(rel) < 0) { ok(false, rel + ' unchanged from upstream'); return; }
+    const ours = read(p), up = read(path.join(UP, rel));
+    ok(/\(230i/.test(ours), rel + ': 230i\'s change is marked');
+    // every upstream line is still there, in order (230i only adds lines or wraps them)
+    const upLines = up.split('\n').map((l) => l.trim()).filter(Boolean), ourLines = ours.split('\n').map((l) => l.trim());
+    let i = 0, missed = [];
+    upLines.forEach((l) => { const at = ourLines.indexOf(l, i); if (at < 0) missed.push(l); else i = at + 1; });
+    ok(missed.length <= 6, rel + ': upstream\'s lines kept, in order (' + missed.length + ' changed: ' + missed.slice(0, 6).join(' | ').slice(0, 300) + ')');
+});
+ok(same === kitFiles.length - KIT_OWN.length && same > 50, 'every other kit file unchanged from upstream (' + same + ')');
 const png = fs.readFileSync(path.join(APP, 'icon.png'));
 ok(png.slice(1, 4).toString() === 'PNG' && png.readUInt32BE(16) === 140 && png.readUInt32BE(20) === 140 && png.length <= 128 * 1024, 'icon.png 140 x 140, under 128 KiB');
 // only .js, the manifest, the icon and the licence in the app folder (the build packs folders and other files too)

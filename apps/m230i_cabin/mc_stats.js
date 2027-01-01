@@ -14,6 +14,7 @@
  *
  *   const stop = stats(log, { everyMs, proc, setInterval, cpuUsage, memoryUsage, now })
  *   line(state, opts) -> the line (and state updated for the next one)
+ *   sample(state, opts) -> the same numbers, for the health screen (mc_health.js)
  */
 const fs = require('fs');
 const path = require('path');
@@ -37,33 +38,48 @@ function cpuTicks(stat) {
 }
 const cores = (stat) => ((stat || '').match(/^cpu\d+\s/mg) || []).length;
 
-/** One line. state keeps the counters of the line before ({}: the first, whose busy shares are since the start). */
-function line(state, opts) {
+/**
+ * The numbers, as the health screen shows them (mc_health.js). state keeps the counters of the sample before ({}: the
+ * first, whose busy shares are since the start). -> { cpu, cpuSince, cores, load, app, rss, memFree, memTotal, apps, appsMB }
+ * (cpu, app: % or null; cpuSince: 'start' when cpu is the share since the head unit started; rss, memFree, memTotal,
+ * appsMB: MB or null; apps: how many the platform counts or null; counters: false when Node's own gave none)
+ */
+function sample(state, opts) {
     const o = opts || {}, root = o.proc || '/proc', now = (o.now || Date.now)();
     const cpuUsage = o.cpuUsage || process.cpuUsage, memoryUsage = o.memoryUsage || process.memoryUsage;
-    const parts = [];
-    const stat = read(root, 'stat'), t = cpuTicks(stat), n = cores(stat);
+    const out = { cpu: null, cpuSince: null, cores: 0, load: null, app: null, rss: null, counters: false, memFree: null, memTotal: null, apps: null, appsMB: null };
+    const stat = read(root, 'stat'), t = cpuTicks(stat);
+    out.cores = cores(stat);
     const load = /^([\d.]+)/.exec(read(root, 'loadavg'));
-    let cpu = 'cpu ?';
-    if (t && state.ticks && t.total > state.ticks.total) cpu = 'cpu ' + pct(100 * (t.busy - state.ticks.busy) / (t.total - state.ticks.total));
-    else if (t && t.total > 0) cpu = 'cpu ' + pct(100 * t.busy / t.total);
-    const extra = [n ? n + ' cores' : null, load ? 'load ' + load[1] : null].filter(Boolean);
-    parts.push(cpu + (extra.length ? ' (' + extra.join(', ') + ')' : ''));
+    out.load = load ? load[1] : null;
+    if (t && state.ticks && t.total > state.ticks.total) { out.cpu = 100 * (t.busy - state.ticks.busy) / (t.total - state.ticks.total); out.cpuSince = 'last'; }
+    else if (t && t.total > 0) { out.cpu = 100 * t.busy / t.total; out.cpuSince = 'start'; }
     try {
         const u = cpuUsage(), us = u.user + u.system, rss = memoryUsage().rss;
-        let app = '?';
-        if (state.appUs !== undefined && now > state.at) app = pct((us - state.appUs) / 10 / (now - state.at));  // us/ms -> %
+        if (state.appUs !== undefined && now > state.at) out.app = (us - state.appUs) / 10 / (now - state.at);  // us/ms -> %
         state.appUs = us;
-        parts[0] += ' app ' + app + ' rss ' + Math.round(rss / 1048576) + 'MB';
+        out.rss = Math.round(rss / 1048576);
+        out.counters = true;
     } catch (e) { /* no counters */ }
     const mi = read(root, 'meminfo'), avail = kbField(mi, 'MemAvailable'), total = kbField(mi, 'MemTotal');
-    if (avail !== null && total) parts.push('mem free ' + MB(avail) + ' of ' + MB(total) + 'MB');
+    if (avail !== null && total) { out.memFree = MB(avail); out.memTotal = MB(total); }
     try {
         const a = appmem.apps(root);
-        if (a.length) parts.push('apps ' + a.length + ' ' + MB(a.reduce((s, x) => s + x.kb, 0)) + 'MB');
+        if (a.length) { out.apps = a.length; out.appsMB = MB(a.reduce((s, x) => s + x.kb, 0)); }
     } catch (e) { /* not ours to read */ }
     state.ticks = t || state.ticks;
     state.at = now;
+    return out;
+}
+
+/** One line. state keeps the counters of the line before ({}: the first, whose busy shares are since the start). */
+function line(state, opts) {
+    const s = sample(state, opts), parts = [];
+    const extra = [s.cores ? s.cores + ' cores' : null, s.load ? 'load ' + s.load : null].filter(Boolean);
+    parts.push((s.cpu === null ? 'cpu ?' : 'cpu ' + pct(s.cpu)) + (extra.length ? ' (' + extra.join(', ') + ')' : ''));
+    if (s.counters) parts[0] += ' app ' + (s.app === null ? '?' : pct(s.app)) + ' rss ' + s.rss + 'MB';
+    if (s.memFree !== null) parts.push('mem free ' + s.memFree + ' of ' + s.memTotal + 'MB');
+    if (s.apps) parts.push('apps ' + s.apps + ' ' + s.appsMB + 'MB');
     return parts.join(', ');
 }
 
@@ -79,4 +95,4 @@ function stats(log, opts) {
     return () => { clearTimeout(first); if (timer) clearInterval(timer); };
 }
 
-module.exports = { stats, line, cpuTicks, EVERY_MS, FIRST_MS };
+module.exports = { stats, line, sample, cpuTicks, pct, EVERY_MS, FIRST_MS };

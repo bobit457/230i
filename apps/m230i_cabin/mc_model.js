@@ -7,6 +7,10 @@
 const W = 1600, H = 520;
 const TABS = ['Home', 'Light', 'Modes', 'Drive', 'Car', 'Trips', 'Exhaust', 'Exterior'];
 const P = { home: 0, light: 1, modes: 2, drive: 3, car: 4, trips: 5, exhaust: 6, exterior: 7 };
+// the header's tabs (1.1.9): the pages but Exterior, which is the second part of Lights (Interior | Exterior on both)
+const TAB_BAR = ['Home', 'Lights', 'Modes', 'Drive', 'Car', 'Trips', 'Exhaust'];
+/** The tab lit for a page: Lights for both its parts. */
+const tabOf = (page) => (page === P.exterior ? P.light : page);
 
 // the colours offered as swatches: BMW M's three, then the usual cabin colours (LED-friendly: fully saturated)
 const SWATCHES = [
@@ -28,6 +32,25 @@ const SWATCH = { x: 652, y: 306, d: 76, gap: 32 };
 const DRAG_MS = 120;                 // a finger on the ring or the slider: the lights follow at most this often
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+/**
+ * What the screen shows of the page's coordinates, from where the kit put the frame (the recorder's place: device
+ * px = page px x scale + ox): { x0, x1 } (page px, x0 <= 0, x1 >= W). iDrive 8's screen is wider than the page the kit
+ * scales up to fill its height, so there is room both sides (about 215 page px each on the car). No place (the software
+ * path, another layout): the page. At most SIDE_MAX a side. top: where a page's own drawing can start (on iDrive 8 the
+ * area's top edge, about -18: the header row is the page's when it asks for no header, main.js Home; else PAGE_TOP);
+ * free: that header row is the page's (then Home draws its own Settings button).
+ */
+const SIDE_MAX = 480, TOP_MAX = 60, PAGE_TOP = 34;      // PAGE_TOP: under the tab row (or the header) when it stays
+function shownRect(place) {
+    const p = place;
+    if (!p || !p.full || !(p.scale > 0) || !(p.w > 0) || typeof p.ox !== 'number') return { x0: 0, x1: W, top: PAGE_TOP, free: false };
+    // the header row is the page's to draw in only on iDrive 8 (its area is 2880 wide; the kit leaves a bare page's header
+    // out only there, display.js _tabList); elsewhere the header stays over y < 38
+    const free = p.w >= 2400 && typeof p.oy === 'number';
+    return { x0: Math.round(clamp(-p.ox / p.scale, -SIDE_MAX, 0)), x1: Math.round(clamp((p.w - p.ox) / p.scale, W, W + SIDE_MAX)),
+        top: free ? Math.round(clamp(-p.oy / p.scale, -TOP_MAX, 0)) : PAGE_TOP, free };
+}
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 
 /** A touch on the colour ring (a finger's width either side counts). */
@@ -134,6 +157,7 @@ function commas(n) {
 }
 
 module.exports = {
+    shownRect, SIDE_MAX, TAB_BAR, tabOf,
     W, H, TABS, P, SWATCHES, M_SPLIT, EFFECTS, SPEEDS, PARTS, MODE_NAMES, RING, SLIDER, SWATCH, DRAG_MS,
     ringAt, hueAt, ringPoint, sliderAt, brightAt, sliderX, swatchRects, hex, shade, swatchOf, solidLook, partOf, withPart,
     revGuide, warmState, tyreState, stale, commas, HOT_OIL, HOT_COOLANT, COLD_OIL, clamp, isNum,

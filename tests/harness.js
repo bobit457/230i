@@ -16,7 +16,7 @@ const EventEmitter = require('events');
 
 const APP = path.join(__dirname, '..', 'apps', 'm230i_cabin');
 const FONTS = path.join(__dirname, '..', 'kit', 'runtime', 'fonts');
-const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exterior.js', 'mc_extview.js'];
+const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exterior.js', 'mc_extview.js', 'mc_health.js', 'mc_shortlog.js'];
 // Ambient config's sequence helpers: pure (no car), run for real so the Exterior page's grid is checked
 const REAL = ['presets.js', 'lever.js'];
 
@@ -93,7 +93,7 @@ function makeG(calls) {
         gear(cv, t, cx, y, g) { cv.ops += 1; calls.gear = g; const st = g.stage === 'P' || g.stage === 'R' || g.stage === 'N' ? g.stage : isNum(g.gear) && g.gear > 0 ? String(g.gear) : '-'; cv.text(st, cx, y, g.size || 200, t.text, { align: 'center', font: 'gear' }); },
         bar(cv, t, x, y, w, h, g) { if (cv.draw) cv.draw.push(['bar', x, y + 44, w, 22, g.value, g.min, g.max, t[g.color] || g.color]); cv.ops += 12; cv.text(g.label, x, y + 26, 22, t.dim); cv.text(isNum(g.value) ? String(g.value) : '--', x + w - 40, y + 30, 44, t.text, { font: 'num', align: 'right' }); (calls.bars = calls.bars || []).push(g); },
         pill(cv, t, x, y, w, h, s, g) { if (cv.draw) cv.draw.push(['pill', x, y, w, h, t[(g && g.color)] || (g && g.color) || t.accent]); cv.ops += 2; cv.text(s, x + w / 2, y + h / 2 + 7, (g && g.size) || 20, t.text, { align: 'center', font: 'bold' }); return w; },
-        frame(cv, t, tabs, sel, badges) { cv.ops += 10; cv.tabs = { tabs, sel, badges }; if (cv.draw) cv.draw.push(['tabs', tabs, sel, t.sel]); },
+        frame(cv, t, tabs, sel, badges) { cv.ops += 10; cv.tabs = { tabs, sel, badges }; if (cv.chrome) cv.chrome.tabs = cv.tabs; if (cv.draw) cv.draw.push(['tabs', tabs, sel, t.sel]); },
         button(cv, t, x, y, w, h, label, run, o) {
             o = o || {};
             if (!cv.own) return 0;
@@ -205,7 +205,7 @@ function load(opts) {
         './mc_sdkguard': { guard: (lg) => { calls.guard = (calls.guard || 0) + 1; calls.guardLog = lg; return { units: 0, unsubscribe: 0 }; } },
         './mc_stats': { stats: () => { calls.stats = (calls.stats || 0) + 1; return () => {}; } },
         // the Home tiles' pictures: their files are checked in tests/test_static.js; here stand-in pictures (opts.noTiles: none)
-        './mc_tiles': { pictures: () => (opts.noTiles ? {} : { lights: { id: 1 }, drive: { id: 2 }, modes: { id: 3 }, car: { id: 4 }, trips: { id: 5 } }) },
+        './mc_tiles': { pictures: () => (opts.noTiles ? {} : { lights: { id: 1 }, drive: { id: 2 }, modes: { id: 3 }, car: { id: 4 }, trips: { id: 5 }, exhaust: { id: 6 } }) },
         './mc_carsays': { turnOf: () => null, doorsOf: () => [], DAY_NIGHT: { TAG: 1, NACHT: 2 } },
         // the cluster photo album: its own code, not run here (a stand-in that stays off)
         './cluster_park_signals': { withParkEvidence: Car => Car, SPEED: 'de.bmw.infotainment.vehicle.Vehicle2', GEAR: 'de.bmw.infrastructure.VehicleInformation', parse: (f, v) => v },
@@ -274,6 +274,8 @@ function load(opts) {
         onTouch: (fn) => { h.onTouch = fn; },
         onTab: (fn) => { h.onTab = fn; },
         onPanic: (fn) => { h.panic = fn; },
+        settingsRow: (row) => { (h.rows = h.rows || []).push(row); },
+        openSettings: () => { calls.openSettings = (calls.openSettings || 0) + 1; return true; },
     };
     h.ctx = ctx;
     h.power = (on) => power && power(on);

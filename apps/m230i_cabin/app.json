@@ -1,8 +1,8 @@
 {
   "id": "m230i_cabin",
   "title": "230i",
-  "description": "Ambient light in any colour (per upper and lower lights, effects, a colour per driving mode), plus live engine, warm-up, car status and trip pages, in BMW M colours at 60 fps. An Exhaust page opens or closes the exhaust flap, hands it back to the car or follows the driving mode. An Exterior page plays your own sequences on the G42's outside lights, parked only. Read-only apart from the ambient light, the exhaust flap and the outside lights, which it changes only after you switch each on in the app.",
-  "version": "1.1.8",
+  "description": "Ambient light in any colour (per upper and lower lights, effects, a colour per driving mode), plus live engine, warm-up, car status and trip pages, in BMW M colours at 60 fps. Home fills the whole screen with a picture tile for each page, the Exhaust tile showing the flap. An Exhaust page opens or closes the exhaust flap, hands it back to the car or follows the driving mode. An Exterior page plays your own sequences on the G42's outside lights, parked only. Read-only apart from the ambient light, the exhaust flap and the outside lights, which it changes only after you switch each on in the app. Settings has a Health page and a short QR log.",
+  "version": "1.1.9",
   "vendor": "custom",
   "loggingId": "OAC7",
   "iconGlyph": "MC",

@@ -5,7 +5,9 @@ MIT License, commit 0a5f8bb27199cd17b13198de098e7e539512096f (2026-12-29). See L
 
 From that repository, unchanged:
   kit/runtime, kit/platform, kit/localization, kit/tools/{build.py, pack_data.py, localize.py, locale-revisions.json,
-  make_icon.js, oapgen}: the app runtime and the build the head unit runs.
+  make_icon.js, oapgen}: the app runtime and the build the head unit runs. Changed by 230i (1.1.9), each change marked
+  "(230i": kit/runtime/display.js (a page with no header on iDrive 8, openSettings) and kit/runtime/mgu.js
+  (ctx.openSettings).
   apps/m230i_cabin/{ambient.js, lights.js, lin.js, scenes.js, control.js, others.js}: Ambient config's ambient light
   engine (apps/ambient_config).
   apps/m230i_cabin/mc_carsays.js: Ambient config's turn signal and door parsers (apps/ambient_config/main.js).

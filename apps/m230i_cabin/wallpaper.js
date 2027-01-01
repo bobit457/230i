@@ -21,4 +21,8 @@ function picture() {
     return pic;
 }
 
-module.exports = { picture: picture, size: { w: D.w, h: D.h } };
+// the colour at the picture's edges (the M logo's grey), for the screen beside it where that is wider (main.js Home);
+// tests/test_screens.js checks it against the picture's own edges
+const edge = '#c4c4c4';
+
+module.exports = { picture: picture, size: { w: D.w, h: D.h }, edge: edge };

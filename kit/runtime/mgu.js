@@ -854,6 +854,8 @@ async function runInner(impl) {
          * place, its Back ('close') back to them. The HMI's own settings screen has no such row.
          */
         settingsRow(row) { if (row && row.label) settingsRows.push(row); },
+        /** (230i) openSettings(): open the settings as the header's Settings tab does; false where it can't. */
+        openSettings() { return !!(display.openSettings && display.openSettings()); },
         /** Show a sheet (sheet.js) over the page; false where it can't be (software path, other renderers). */
         sheet(sh) { return display.openSheet(sh); },
         /** hideButton(id): leave bar button id out where the kit runs the screen (its job is on the page there). */

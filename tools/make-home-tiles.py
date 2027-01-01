@@ -1,24 +1,25 @@
-"""Turn the five Home tile pictures into the app's tile files.
+"""Turn the Home tile pictures into the app's tile files.
 
-For each tile name (lights, drive, modes, car, trips) it reads <src dir>/<name>.jpg (or .jpeg / .png), keeps the
+For each tile name (lights, drive, modes, car, trips, exhaust; or only the names given after the folder) it reads <src dir>/<name>.jpg (or .jpeg / .png), keeps the
 middle 90 % of the square, and writes
   assets/home-tiles/<name>.jpg             the source, 1024 px (to make the tiles again)
   apps/m230i_cabin/home-tile-<name>.pics   zlib-deflated premultiplied RGBA, SIZE x SIZE, its corners rounded
                                            (see-through outside), so the renderer needs no rounding of its own
 The app reads a .pics file only when the renderer needs that tile (mc_tiles.js), so it costs no memory until then.
-Usage: python3 -I tools/make-home-tiles.py <src dir>
+Usage: python3 -I tools/make-home-tiles.py <src dir> [name ...]
 """
 import os, sys, zlib
 from PIL import Image, ImageDraw
 
-NAMES = ['lights', 'drive', 'modes', 'car', 'trips']
+NAMES = ['lights', 'drive', 'modes', 'car', 'trips', 'exhaust']
 SIZE = 448                    # drawn 276 px on the 1600 x 520 page, about 500 screen pixels on iDrive 8
 KEEP = 0.90                   # the middle of the square: the pictures' dark margins cut down
 ROUND = 0.12                  # the corner radius, of the side (main.js draws the blue edge to match)
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 
 src = sys.argv[1]
-for name in NAMES:
+for name in (sys.argv[2:] or NAMES):
+    assert name in NAMES, name
     path = next(os.path.join(src, name + e) for e in ('.jpg', '.jpeg', '.png') if os.path.exists(os.path.join(src, name + e)))
     im = Image.open(path).convert('RGB')
     s = min(im.size); im = im.crop(((im.width - s) // 2, (im.height - s) // 2, (im.width + s) // 2, (im.height + s) // 2))

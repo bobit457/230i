@@ -82,6 +82,19 @@ ok(near(U.dist(1.609344, 'us'), 1) && U.dist(5, 'metric') === 5, 'distance');
 ok(U.speedUnit('us') === 'mph' && U.speedUnit('metric') === 'km/h' && U.tempUnit(undefined) === '°F' && U.distUnit('metric') === 'km', 'unit names (US unless metric)');
 ok(U.clock(0) === '0:00' && U.clock(65000) === '1:05' && U.clock(3600000) === '1:00' && U.clock(3725000) === '1:02' && U.clock(-1) === '--' && U.clock(null) === '--', 'clock');
 
+// ---- shownRect: what the screen shows of the page (iDrive 8's wider screen), the page itself without a place ----
+{
+    const r0 = M.shownRect(null);
+    ok(r0.x0 === 0 && r0.x1 === M.W, 'shownRect: no place, the page');
+    ok(M.shownRect({ full: false, scale: 1, w: 1600, ox: 0 }).x1 === M.W, 'shownRect: the standard layout, the page');
+    const r8 = M.shownRect({ x: 0, y: 76, w: 2880, h: 764, full: true, scale: 1.419, ox: 305, oy: 26 });
+    ok(r8.x0 === -215 && r8.x1 === 1815, 'shownRect: iDrive 8 (' + r8.x0 + '..' + r8.x1 + ')');
+    const r7 = M.shownRect({ x: 0, y: 0, w: 1920, h: 720, full: true, scale: 1.1, ox: 90, oy: 10 });
+    ok(r7.x0 <= 0 && r7.x1 >= M.W && r7.x0 >= -M.SIDE_MAX && r7.x1 <= M.W + M.SIDE_MAX, 'shownRect: iDrive 7 inside its limits');
+    const rx = M.shownRect({ w: 9000, full: true, scale: 0.5, ox: 4000 });
+    ok(rx.x0 === -M.SIDE_MAX && rx.x1 === M.W + M.SIDE_MAX, 'shownRect: at most SIDE_MAX a side');
+}
+
 // ---- mc_stats: the processor and memory line, from a folder made like /proc ----
 {
     const fs = require('fs'), os = require('os');

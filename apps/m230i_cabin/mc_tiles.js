@@ -12,7 +12,7 @@ const zlib = require('zlib');
 const { makePicture } = require('./kit/record');
 
 const SIZE = 448;
-const NAMES = ['lights', 'drive', 'modes', 'car', 'trips'];
+const NAMES = ['lights', 'drive', 'modes', 'car', 'trips', 'exhaust'];
 const file = (name) => path.join(__dirname, 'home-tile-' + name + '.pics');
 
 function bytes(name) {
@@ -21,7 +21,7 @@ function bytes(name) {
     return b;
 }
 
-/** { lights, drive, modes, car, trips }: a picture for each tile whose file is there (created once). */
+/** { lights, drive, modes, car, trips, exhaust }: a picture for each tile whose file is there (created once). */
 let pics = null;
 function pictures() {
     if (!pics) {

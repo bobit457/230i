@@ -150,7 +150,7 @@ function drawExteriorPage(cv, t, v, x, G) {
         G.button(cv, t, 916, 54, 200, 42, 'Switch off', () => x.setArmed(false), { key: 'ext-disarm', color: t.warn });
     }
     // the car
-    G.panel(cv, t, 1152, 44, 424, 468, v.checking ? 'Checking your lights' : v.playing ? 'Playing on the car' : 'Your 230i');
+    G.panel(cv, t, 1152, 44, 424, 468, v.checking ? 'Checking lights' : v.playing ? 'Playing' : 'Your 230i');
     g42View(cv, t, 1160, 96, 408, 298, v.lit, { tail: v.tail, rows: rows.map((l) => l[0]) });
     text('Only for use on private property.', 1172, 404, 16, t.warn, { font: 'bold' });
     G.button(cv, t, 1172, 414, 186, 50, v.playing ? 'Stop' : 'Play', v.playing ? () => x.stop() : () => x.play(),

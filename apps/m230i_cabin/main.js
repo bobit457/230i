@@ -35,6 +35,8 @@ const { exhaust } = require('./mc_exhaust');
 const { exteriorLights, drawExterior } = require('./mc_exterior');
 const {createAlbumControl}=require('./cluster_album_control');
 const tiles = require('./mc_tiles');           // the Home tiles' pictures, read from their files when first drawn
+const { healthSheet } = require('./mc_health'); // Settings > Health
+const SL = require('./mc_shortlog');            // Settings > QR log: short
 
 const { W, H, TABS, P, RING, SLIDER } = M;
 const M_STRIPE = ['#1eaaff', '#0046ff', '#ff0018'];   // M light blue, M blue, M red
@@ -89,15 +91,30 @@ mgu.run({
         const bg = ctx.background || await background(ctx);
         const car = new Car(ctx, ['rpm', 'speed', 'temps', 'accel', 'gear', 'condition']);
         let wall = null;
-        try { wall = require('./wallpaper').picture(); } catch (e) { wall = null; log.warn('wallpaper: ' + ((e && e.message) || e)); }
+        let WALL_EDGE = '#c4c4c4';
+        try { const wp = require('./wallpaper'); wall = wp.picture(); WALL_EDGE = wp.edge || WALL_EDGE; } catch (e) { wall = null; log.warn('wallpaper: ' + ((e && e.message) || e)); }
         // the tiles' pictures (mc_tiles.js); a tile without one keeps its drawn glyph
         let tilePics = {};
         try { tilePics = tiles.pictures(); } catch (e) { tilePics = {}; log.warn('tiles: ' + ((e && e.message) || e)); }
         const units = () => settings.get('units');
-        let page = P.home, part = 'all', dirty = true, drawnAt = 0, pokedAt = 0;
+        let page = P.home, part = 'all', dirty = true, drawnAt = 0, pokedAt = 0, drawnWide = false;
+        // Home uses the whole screen where the kit puts the frame full screen (cv.place): drawn again when that changes
+        // (the renderer came, the screen shown), as the last frame was drawn for the other
+        const wideNow = () => { const d = ctx.display; return !!(d && typeof d.active === 'function' && d.active() && d.place && d.place.full); };
         const albumControl=createAlbumControl(ctx,car,()=>{dirty=true;});
         // the exhaust flap (mc_exhaust.js): nothing goes to the car until it is Armed on the Exhaust page
         const flap = exhaust(ctx, car, () => { dirty = true; });
+        // Settings: Health (the processor, memory and the last errors) and the short QR log, above the kit's own rows
+        const logFile = require('path').join(ctx.dataDir || '.', ((ctx.spec && ctx.spec.id) || 'm230i_cabin') + '.log');
+        if (typeof ctx.settingsRow === 'function') {
+            ctx.settingsRow({ label: 'Health', value: 'Processor, memory, last errors', open: () => healthSheet({ file: logFile }) });
+            ctx.settingsRow({ label: 'QR log: short', value: 'Errors and key events, 1 or 2 pages', open: () => {
+                const Q = require('./kit/qrlog');
+                return Q.qrLogSheet({ file: logFile, app: ctx.spec && ctx.spec.id, version: ctx.spec && ctx.spec.version, title: 'QR log: short',
+                    text: () => SL.short(Q.logText(logFile)),
+                    help: ['Errors and key events only.', 'Photograph every page, as with', 'the full QR log below.'] });
+            } });
+        }
         // the outside lights' sequencer (mc_exterior.js): nothing goes to the car until it is switched on on its page
         const onScreen = () => !ui || typeof ui.isVisible !== 'function' || (ui.isVisible('MAIN') === true && (typeof ui.hasFocus !== 'function' || ui.hasFocus('MAIN') === true));
         const ext = exteriorLights(ctx, car, bg, () => { dirty = true; }, { shown: () => page === P.exterior && onScreen() });
@@ -176,9 +193,17 @@ mgu.run({
             }
         }
 
+        // Lights has two parts, Interior (the ambient light) and Exterior (the outside lights' sequencer): this switch on both
+        function lightsPart(cv, t, x, w) {
+            G.segment(cv, t, x, 52, w, 42, [
+                { label: 'Interior', on: page === P.light, key: 'lights-interior', run: () => { page = P.light; return redraw(); } },
+                { label: 'Exterior', on: page === P.exterior, key: 'lights-exterior', run: () => { page = P.exterior; return redraw(); } },
+            ]);
+        }
         function drawLight(cv, t) {
             const lk = look(), live = on();
             G.panel(cv, t, 24, 44, 560, 468, 'Colour');
+            lightsPart(cv, t, 368, 200);             // top right of the Colour panel
             drawRing(cv, t, lk, live);
             G.panel(cv, t, 600, 44, 976, 468, 'Ambient light');
             if (!live) {
@@ -342,43 +367,91 @@ mgu.run({
             G.button(cv, t, 1330, 452, 220, 44, 'Clear drives', () => { bg.drives.reset(); return redraw(); }, { confirm: true, key: 'drives-reset', color: t.warn });
         }
 
+        // ---- Home: no tabs at the top (they come with the page a tile opens), the whole screen used ----
+        // On iDrive 8 the screen is wider than the 1600 x 520 page the kit scales up (2880 x 764 under the status bar:
+        // about 2030 page px wide at the page's scale), so Home reaches into both sides: shownRect is what the screen
+        // shows of the page's coordinates, from where the kit put the frame (cv.place). Elsewhere it is the page.
+        const HOME_TILES = [
+            { label: 'Lights', page: P.light, sub: 'Ambient colour', glyph: 'bulb', pic: 'lights' },
+            { label: 'Drive', page: P.drive, sub: 'Revs \u00b7 boost \u00b7 g', glyph: 'gauge', pic: 'drive' },
+            { label: 'Modes', page: P.modes, sub: 'Colour by mode', glyph: 'modes', pic: 'modes' },
+            { label: 'Car', page: P.car, sub: 'Range \u00b7 tyres', glyph: 'car', pic: 'car' },
+            { label: 'Trips', page: P.trips, sub: '0-60 \u00b7 drive log', glyph: 'stop', pic: 'trips' },
+            { label: 'Exhaust', page: P.exhaust, sub: null, glyph: 'stop', pic: 'exhaust' },
+        ];
+        const openPage = (pidx) => { if (albumControl.enabled()) albumControl.stop(); page = pidx; watchTyres(page === P.car); };
+        // the flap's state in a word, for its tile (the Exhaust page says it in full)
+        function flapWord(v) {
+            if (!v.armed) return 'Off';
+            if (v.panicked) return 'Stop all: car\u0027s own';
+            const w = FLAP_WORD[v.flap || v.desired] || 'Not known';
+            return v.selected === 'DRIVE' ? 'Drive mode: ' + w : w;
+        }
         function drawHome(cv, t) {
-            if (wall) cv.picture(wall, 0, 0, W, H, 0);
-            else cv.card(0, 0, W, H, 0, [[0, '#0a1422'], [1, '#04070e']]);
-            if (wall) cv.roundRect(24, 44, 224, 100, 18, withAlpha('#060b16', 0.72));
-            cv.rampRect(40, 54, 58, 54, 4, NEON_GRAD, 40, 58);
-            text(cv, '230i', 40 + 3 * 16 + 22, 96, 42, t.text, { font: 'bold' });
-            text(cv, 'M Edition', 40 + 3 * 16 + 24, 128, 22, t.dim);
-            G.button(cv,t,910,54,620,50,albumControl.enabled()?'Cluster Photo Album: On':'Cluster Photo Album: Off',()=>{albumControl.toggle();return redraw();},{key:'cluster-photo-toggle',confirm:!albumControl.enabled()});
-            text(cv,albumControl.status(),1220,134,17,t.dim,{align:'center'});
-            const tiles = [
-                { label: 'Lights', page: P.light, sub: 'Ambient colour', glyph: 'bulb', pic: 'lights' },
-                { label: 'Drive', page: P.drive, sub: 'Revs \u00b7 boost \u00b7 g', glyph: 'gauge', pic: 'drive' },
-                { label: 'Modes', page: P.modes, sub: 'Colour by mode', glyph: 'modes', pic: 'modes' },
-                { label: 'Car', page: P.car, sub: 'Range \u00b7 tyres', glyph: 'car', pic: 'car' },
-                { label: 'Trips', page: P.trips, sub: '0-60 \u00b7 drive log', glyph: 'stop', pic: 'trips' },
-            ];
-            // each tile is its picture (the name is in the art) with its line under it; without a picture, the old tile
-            const n = tiles.length, margin = 36, gutter = 22, tw = Math.floor((W - 2 * margin - (n - 1) * gutter) / n), ty = 160, side = Math.min(tw - 14, 276), th = side + 40, r = Math.round(side * 0.12);
-            tiles.forEach((tile, i) => {
-                const x = margin + i * (tw + gutter), cx = x + tw / 2, pic = tilePics[tile.pic];
+            const R = M.shownRect(cv.place), L = R.x0, RW = R.x1 - R.x0, T = R.top;
+            // the M logo background as it is, the rest of the screen in its own grey, so it runs edge to edge (on iDrive 8
+            // up through the header row too: Home has none, render)
+            const T0 = Math.min(T, 0);
+            if (wall) { cv.fillRect(L, T0, RW, H - T0, WALL_EDGE); cv.picture(wall, 0, 0, W, H, 0); }
+            else cv.card(L, T0, RW, H - T0, 0, [[0, '#0a1422'], [1, '#04070e']]);
+            const margin = 30, top = T + 14;
+            if (wall) cv.roundRect(L + margin - 8, top - 4, 224, 100, 18, withAlpha('#060b16', 0.72));
+            cv.rampRect(L + margin + 8, top + 6, 58, 54, 4, NEON_GRAD, L + margin + 8, 58);
+            text(cv, '230i', L + margin + 78, top + 48, 42, t.text, { font: 'bold' });
+            text(cv, 'M Edition', L + margin + 80, top + 80, 22, t.dim);
+            // top right: Settings (the header's Settings tab, which Home has not), then Bo's cluster photo album switch (PR #2)
+            const setOn = !!(cv.own && R.free && typeof ctx.openSettings === 'function');
+            const sw0 = setOn ? 220 : 0, aw = 560, ax = R.x1 - margin - aw - (setOn ? sw0 + 20 : 0);
+            if (wall) cv.roundRect(ax - 6, top, aw + 12, 62, 31, withAlpha('#060b16', 0.72));   // dark behind it: it reads on the grey
+            G.button(cv, t, ax, top + 6, aw, 50, albumControl.enabled() ? 'Cluster Photo Album: On' : 'Cluster Photo Album: Off', () => { albumControl.toggle(); return redraw(); },
+                { key: 'cluster-photo-toggle', confirm: !albumControl.enabled() });
+            text(cv, albumControl.status(), ax + aw / 2, top + 84, 17, t.dim, { align: 'center' });
+            if (setOn) {
+                const sx = R.x1 - margin - sw0;
+                if (wall) cv.roundRect(sx - 6, top, sw0 + 12, 62, 31, withAlpha('#060b16', 0.72));
+                G.button(cv, t, sx, top + 6, sw0, 50, 'Settings', () => { ctx.openSettings(); }, { key: 'home-settings' });
+            }
+            // the tiles: as many as fit across, each its picture (the name is in the art) with its line under it, in the
+            // middle of the room under the top row
+            const n = HOME_TILES.length, gutter = 20, tw = Math.floor((RW - 2 * margin - (n - 1) * gutter) / n);
+            const side = Math.min(tw - 10, 310), th = side + 52, r = Math.round(side * 0.12);
+            const rowEnd = top + 96, ty = Math.max(rowEnd, Math.round(rowEnd + (H - 6 - rowEnd - th) / 2));
+            const v = flap.view();
+            HOME_TILES.forEach((tile, i) => {
+                const x = L + margin + i * (tw + gutter), cx = x + tw / 2, pic = tilePics[tile.pic], px = cx - side / 2;
+                const ex = tile.page === P.exhaust, word = ex ? flapWord(v) : null;
                 if (pic) {
-                    const px = cx - side / 2;
-                    cv.roundRect(px - 2, ty - 2, side + 4, side + 4, r + 2, withAlpha('#2f9bff', 0.35));      // a thin blue edge
-                    cv.picture(pic, px, ty, side, side, 0);                                      // corners rounded in the file
-                    const sw = cv.textWidth(tile.sub, 18) + 28;                                                    // its line, on a dark pill
-                    cv.roundRect(cx - sw / 2, ty + side + 8, sw, 30, 15, withAlpha('#060b16', 0.8));
-                    text(cv, tile.sub, cx, ty + side + 29, 18, t.text, { align: 'center' });
+                    cv.roundRect(px - 2, ty - 2, side + 4, side + 4, r + 2, withAlpha(ex && v.flap === 'OPEN' && v.armed ? '#eb1e3c' : '#2f9bff', 0.35));
+                    cv.picture(pic, px, ty, side, side, 0);                                   // corners rounded in the file
                 } else {
-                    cv.roundRect(x, ty, tw, th, 22, withAlpha('#060b16', 0.72));
-                    cv.strokeRoundRect(x, ty, tw, th, 22, 1.5, withAlpha('#2f9bff', 0.45));
-                    cv.rampRect(x, ty, tw, 10, 5, NEON_GRAD, x, tw);
-                    homeGlyph(cv, tile.glyph, cx, ty + 104, 96, t.text, t.crit);
-                    text(cv, tile.label, cx, ty + th - 74, 34, t.text, { align: 'center', font: 'bold' });
-                    text(cv, tile.sub, cx, ty + th - 38, 18, t.dim, { align: 'center' });
+                    cv.roundRect(px, ty, side, side, r, withAlpha('#060b16', 0.72));
+                    cv.strokeRoundRect(px, ty, side, side, r, 1.5, withAlpha('#2f9bff', 0.45));
+                    cv.rampRect(px, ty, side, 10, 5, NEON_GRAD, px, side);
+                    homeGlyph(cv, tile.glyph, cx, ty + side * 0.38, side * 0.35, t.text, t.crit);
+                    text(cv, tile.label, cx, ty + side - 58, 34, t.text, { align: 'center', font: 'bold' });
                 }
-                const pidx = tile.page;
-                target(cv, x, ty, tw, th, () => { if(albumControl.enabled())albumControl.stop(); page = pidx; watchTyres(page === P.car); }, 'home-' + tile.label, 22);
+                // the tile opens its page (the Exhaust tile's own buttons below it are apart from it)
+                target(cv, px, ty, side, side, () => openPage(tile.page), 'home-' + tile.label, r);
+                if (!ex) {
+                    const sw = cv.textWidth(tile.sub, 18) + 28;                                 // its line, on a dark pill
+                    cv.roundRect(cx - sw / 2, ty + side + 10, sw, 30, 15, withAlpha('#060b16', 0.8));
+                    text(cv, tile.sub, cx, ty + side + 31, 18, t.text, { align: 'center' });
+                    return;
+                }
+                // the flap's state on the tile, and with the flap switched on (Exhaust page), Open and Car's own here
+                const bw = cv.textWidth(word, 18, { font: 'bold' }) + 28;
+                cv.roundRect(px + side - bw - 12, ty + 12, bw, 32, 16, withAlpha(v.armed && v.flap === 'OPEN' ? '#eb1e3c' : '#060b16', 0.85));
+                text(cv, word, px + side - bw / 2 - 12, ty + 34, 18, t.text, { align: 'center', font: 'bold' });
+                if (v.armed && !v.panicked) {
+                    const gw = Math.floor((side - 10) / 2);
+                    cv.roundRect(px - 4, ty + side + 4, side + 8, 48, 24, withAlpha('#060b16', 0.85));
+                    G.button(cv, t, px, ty + side + 8, gw, 40, 'Open', () => flap.press('OPEN').then(redraw), { key: 'home-flap-open', primary: v.selected === 'OPEN' });
+                    G.button(cv, t, px + gw + 10, ty + side + 8, gw, 40, 'Car\u0027s own', () => flap.press('OEM').then(redraw), { key: 'home-flap-oem', primary: v.selected === 'OEM' });
+                } else {
+                    const s2 = v.armed ? 'Stop all is on' : 'Tap to switch it on', sw = cv.textWidth(s2, 18) + 28;
+                    cv.roundRect(cx - sw / 2, ty + side + 10, sw, 30, 15, withAlpha('#060b16', 0.8));
+                    text(cv, s2, cx, ty + side + 31, 18, t.text, { align: 'center' });
+                }
             });
         }
 
@@ -423,14 +496,18 @@ mgu.run({
         }
 
         // ---- the Exterior page: Ambient config's sequencer (mc_exterior.js), off until switched on here ----
-        const drawExt = (cv, t) => drawExterior(cv, t, ext, G);
+        const drawExt = (cv, t) => { drawExterior(cv, t, ext, G); lightsPart(cv, t, 1360, 200); };   // top right of the car's panel
 
         const PAGES = [drawHome, drawLight, drawModes, drawDrive, drawCar, drawTrips, drawExhaust, drawExt];
         async function render() {
             const t = NEON, cv = ctx.canvas(W, H).clear(t.bg);
             if (page >= TABS.length) page = 0;
             PAGES[page](cv, t);
-            G.frame(cv, t, TABS, page, [page === P.drive && car.data().demo && { text: 'DEMO' }]);
+            drawnWide = !!(cv.place && cv.place.full);
+            // Home has no header at all where the kit runs the screen full (it draws up through that row, and has its own
+            // Settings button); each page a tile opens has every tab, Home first (Lights for both its parts)
+            if (page === P.home) { if (cv.chrome) { G.frame(cv, t, [], -1, []); if (cv.chrome.tabs) cv.chrome.tabs.bare = true; } }
+            else G.frame(cv, t, M.TAB_BAR, M.tabOf(page), [page === P.drive && car.data().demo && { text: 'DEMO' }]);
             dirty = false; drawnAt = Date.now();
             await ui.image('MAIN_GFX', cv);
         }
@@ -468,6 +545,7 @@ mgu.run({
         bg.ambient.on('change', () => { dirty = true; });
         bg.others.on('change', () => { dirty = true; });
         settings.onChange(() => { dirty = true; });
+        if (typeof ctx.onLayout === 'function') ctx.onLayout(() => { dirty = true; });
 
         // the Drive page every display frame (its dials glide at 60 fps); the others when something changed
         const tick = () => {
@@ -476,6 +554,7 @@ mgu.run({
             if ((page === P.car || page === P.trips) && now - drawnAt >= CAR_DRAW_MS) return render();
             if (page === P.light && on() && S.moves(look()) && now - drawnAt >= MOVE_DRAW_MS) return render();
             if (page === P.exterior && now - drawnAt >= EXT_DRAW_MS) return render();
+            if (page === P.home && wideNow() !== drawnWide) return render();
             return dirty ? render() : null;
         };
         ctx.loop('MAIN', 8, tick);

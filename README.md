@@ -10,8 +10,11 @@ Head unit only. Nothing here draws on the instrument cluster or touches a safety
 
 ## Pages
 
-- **Home**: the M logo background, the 230i title and a picture tile for each page (the tab bar still works too).
-- **Lights**: ambient light in any colour, upper and lower lights, brightness, effects (solid, breathe,
+- **Home**: the M logo background, the 230i title and a picture tile for each page, across the whole screen. On
+  iDrive 8 Home has no header bar at all: it draws up to the head unit's status bar, with its own **Settings**
+  button. A tile opens its page, and every page has the tabs, **Home** first. The **Exhaust** tile shows the flap's
+  state, and once the flap is switched on (Exhaust page) it has **Open** and **Car's own** under it.
+- **Lights**: two parts on one tab, **Interior** and **Exterior** (the switch top right). Interior: ambient light in any colour, upper and lower lights, brightness, effects (solid, breathe,
   rainbow, fade, wave) and an M split. Nothing reaches the lights until you press
   **Let 230i change the lights** and then **Confirm**.
 - **Modes**: a light colour for each driving mode (Sport, Comfort, Eco Pro, Adaptive).
@@ -22,7 +25,7 @@ Head unit only. Nothing here draws on the instrument cluster or touches a safety
 - **Exhaust**: the exhaust flap Open, Closed, back to the car's own control, or following the driving mode
   (Sport open, Comfort and Adaptive the car's own, Eco Pro closed). Nothing reaches the car until you press
   **Let 230i move the exhaust flap** and then **Confirm**. See [Exhaust flap](#exhaust-flap).
-- **Exterior**: a light sequencer for the outside lights, made for the G42 230i: six sequences of 16 beats on the
+- **Lights > Exterior**: a light sequencer for the outside lights, made for the G42 230i: six sequences of 16 beats on the
   G42's lights (tap a cell to switch a light in that beat; **Clear** starts your own from an empty grid, and a
   sequence you change is named Mine 1 to 6, kept across starts), effects, and your 230i from above with its own lamps.
   **Check my lights** flashes each of the body controller's 11 light functions once, parked, and keeps only the ones
@@ -102,7 +105,16 @@ The lamp control is Ambient config's (the Sequencer of [idrive7-apps](https://gi
 
 Flashing lights are only for use on private property; on a public road they are against the rules.
 
-## Log (Settings > QR log)
+## Health and the log (Settings)
+
+- **Health:** the head unit's processor (all cores, over the last few seconds) and free memory, 230i's own processor
+  share and memory, all apps' memory together, and the last few warnings and errors in plain words with how long ago.
+  BMW's usual harmless start-up messages are counted, not listed. It reads every 2 s while open (`mc_health.js`).
+- **QR log: short:** errors and key events only (the start, the flap, the lights, the Exterior page, the last three
+  processor lines); a line that comes again once, with how often. About 1 or 2 pages where the full log takes 8.
+  The same codes as the full log: the same header and compression, decoded the same way (`mc_shortlog.js`).
+- **QR log:** the kit's full log, as before.
+
 
 Once a minute the log gets a line with the head unit's processor and memory use, for example
 `cpu 23% (4 cores, load 1.42) app 2.6% rss 64MB, mem free 812 of 3900MB, apps 9 612MB`:
@@ -142,10 +154,11 @@ The source image is `assets/m-logo-background.jpeg`; `assets/wallpaper-preview.p
 
 ## Change the Home tile pictures
 
-Put five square pictures named `lights`, `drive`, `modes`, `car` and `trips` (`.jpg`, `.jpeg` or `.png`) in a folder, then:
+Put square pictures named `lights`, `drive`, `modes`, `car`, `trips` and `exhaust` (`.jpg`, `.jpeg` or `.png`) in a folder, then:
 
 ```sh
-python3 -I tools/make-home-tiles.py <folder>
+python3 -I tools/make-home-tiles.py <folder>            # all six
+python3 -I tools/make-home-tiles.py <folder> exhaust    # only the ones named
 ```
 
 It keeps the middle 90 % of each picture and writes `apps/m230i_cabin/home-tile-<name>.pics` (448 × 448, corners
@@ -166,6 +179,14 @@ in the car's app list.
 - In the kit's emulator (software rasteriser on a CPU), 360 Drive frames at 60 fps took 15.7 ms a frame on
   average. On the car the GPU renderer does that drawing.
 
+## The kit
+
+`kit/` is idrive7-apps' kit (MIT), unchanged but for two small changes of 230i's own, each marked `(230i`:
+`kit/runtime/display.js` leaves the header out for a page that asks for none (iDrive 8 only; Home does) and has
+`openSettings()`, and `kit/runtime/mgu.js` hands that to the app as `ctx.openSettings()`. The kit's own runtime tests
+pass with them. `tests/test_static.js` checks that every other kit file is upstream's and that these two keep every
+upstream line.
+
 ## Tests
 
 ```sh
@@ -174,12 +195,13 @@ node tests/test_model.js            # page maths and units
 node tests/test_screens.js          # every screen, the light switch and the Exhaust page
 node tests/test_exhaust.js          # the exhaust flap (Engine Config's own tests + the wiring)
 node tests/test_exterior.js         # the outside lights' sequencer (Ambient config's lamps against a stand-in body controller)
-node tests/test_static.js ../idrive7-apps   # Node 8 rules, kit unchanged from upstream
+node tests/test_health.js           # Settings > Health and the short QR log
+node tests/test_static.js ../idrive7-apps   # Node 8 rules, kit unchanged from upstream (but the two marked changes)
 ```
 
 ## Checked here and still needs the car
 
-Checked: the tests above pass (309, 63,988, 74, 20 and 510 checks), and every page renders in the kit's own emulator
+Checked: the tests above pass (model 314, screens 78,123, exhaust 81, exterior 22, health 35 and static 555 checks), and every page renders in the kit's own emulator
 (`screenshots/`), placed in the iDrive 8 screen (2880 × 960, app area 0,76 2880 × 764).
 
 Still needs the car: the head unit's own build and install, the real GPU drawing, and the outside lights' sequence
@@ -187,6 +209,13 @@ on a G42 (Ambient config's light functions are made for the G20 family's body mo
 
 ## Changes
 
+- **1.1.9:** Home uses the whole screen: on iDrive 8 the screen is wider than the page, so Home now reaches both
+  sides (the M logo picture unchanged, its grey carried to the edges) and the tiles spread across it. No tabs at the
+  top of Home (only Settings); the pages a tile opens keep every tab, Home first. A sixth tile, **Exhaust**, with
+  Bo's picture, the flap's state and, once the flap is switched on, **Open** and **Car's own** (the same commands and
+  limits as the Exhaust page). On iDrive 8 Home has no header bar (it draws up to the head unit's status bar) and a
+  Settings button of its own: two marked changes in the kit (see The kit). Exterior is now the second part of Lights
+  (Interior | Exterior), not a tab of its own. Settings gets **Health** and **QR log: short**.
 - **1.1.8:** a lighter load on the car's diagnostic link. The exhaust flap's hold still sends Open (or Close) again
   every 15 s, since the engine unit lets go after about 20 s, but reads the flap back only after a change of mode and
   then once a minute, not after every repeat. At the app's start the jobs on the link take turns: the ambient light's
