@@ -6,7 +6,8 @@ const client=process.env.CLUSTER_CLIENT;
 if(!client) throw new Error('CLUSTER_CLIENT required');
 const provider=readFrames();
 const expected=Array.from({length:provider.length},(_,i)=>provider.frame(i));
-assert.strictEqual(expected.length,3);
+assert.strictEqual(expected.length,11);
+assert.strictEqual(new Set(expected.map(f=>require('crypto').createHash('sha256').update(f).digest('hex'))).size,11);
 assert(expected.every(f=>f.length===ROOM.w*ROOM.h*4));
 function json(obj){const body=Buffer.from(JSON.stringify(obj)),buf=Buffer.alloc(body.length+5);buf.writeUInt32LE(body.length+1);buf[4]=74;body.copy(buf,5);return buf;}
 let frames=[],msgs=[],parked=true,now=0,callback=null,app;
@@ -34,16 +35,16 @@ const wait=()=>new Promise(r=>setTimeout(r,30));
     app=startClusterAlbum(options);await wait();
     assert.strictEqual(frames.length,1);
     assert(frames[0].equals(expected[0]));
-    for(let i=1;i<=3;i++){
+    for(let i=1;i<=expected.length;i++){
         tick(14999);assert.strictEqual(frames.length,i);
         tick(1);assert.strictEqual(frames.length,i+1);
-        assert(frames[i].equals(expected[i%3]));
+        assert(frames[i].equals(expected[i%expected.length]));
     }
     assert.strictEqual(msgs.filter(m=>m.op==='layer').length,1);
     assert.strictEqual(msgs.find(m=>m.op==='layer').target,'m230iphoto');
-    console.log('PASS all three BMW images transmitted in order, byte-exact; loop after 45 seconds');
+    console.log('PASS all eleven BMW images transmitted in order, byte-exact; loop after 165 seconds');
     parked=false;tick(250);assert.strictEqual(callback,null);
     assert(msgs.some(m=>m.op==='drop'));
-    tick(15000);assert.strictEqual(frames.length,4);
+    tick(15000);assert.strictEqual(frames.length,expected.length+1);
     console.log('PASS stationary state lost: stops and drops dedicated layer');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{if(app)app.stop();net.connect=original;});

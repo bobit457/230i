@@ -26,14 +26,12 @@ const mgu = require('./kit/mgu');
 require('./mc_sdkguard').guard(mgu.log);
 const G = require('./kit/gauges');
 const { withAlpha } = require('./kit/canvas');
-const Car = require('./cluster_park_signals').withParkEvidence(require('./kit/car'));
 const S = require('./scenes');
 const M = require('./mc_model');
 const U = require('./mc_units');
 const { background } = require('./mc_bg');
 const { exhaust } = require('./mc_exhaust');
 const { exteriorLights, drawExterior } = require('./mc_exterior');
-const {createAlbumControl}=require('./cluster_album_control');
 const tiles = require('./mc_tiles');           // the Home tiles' pictures, read from their files when first drawn
 const { healthSheet } = require('./mc_health'); // Settings > Health
 const SL = require('./mc_shortlog');            // Settings > QR log: short
@@ -89,7 +87,7 @@ mgu.run({
     async start(ctx) {
         const { ui, settings, log } = ctx;
         const bg = ctx.background || await background(ctx);
-        const car = new Car(ctx, ['rpm', 'speed', 'temps', 'accel', 'gear', 'condition']);
+        const {car, albumControl} = bg.getScreenSession();
         let wall = null;
         let WALL_EDGE = '#c4c4c4';
         try { const wp = require('./wallpaper'); wall = wp.picture(); WALL_EDGE = wp.edge || WALL_EDGE; } catch (e) { wall = null; log.warn('wallpaper: ' + ((e && e.message) || e)); }
@@ -101,7 +99,6 @@ mgu.run({
         // Home uses the whole screen where the kit puts the frame full screen (cv.place): drawn again when that changes
         // (the renderer came, the screen shown), as the last frame was drawn for the other
         const wideNow = () => { const d = ctx.display; return !!(d && typeof d.active === 'function' && d.active() && d.place && d.place.full); };
-        const albumControl=createAlbumControl(ctx,car,()=>{dirty=true;});
         // the exhaust flap (mc_exhaust.js): nothing goes to the car until it is Armed on the Exhaust page
         const flap = exhaust(ctx, car, () => { dirty = true; });
         // Settings: Health (the processor, memory and the last errors) and the short QR log, above the kit's own rows
@@ -379,7 +376,7 @@ mgu.run({
             { label: 'Trips', page: P.trips, sub: '0-60 \u00b7 drive log', glyph: 'stop', pic: 'trips' },
             { label: 'Exhaust', page: P.exhaust, sub: null, glyph: 'stop', pic: 'exhaust' },
         ];
-        const openPage = (pidx) => { if (albumControl.enabled()) albumControl.stop(); page = pidx; watchTyres(page === P.car); };
+        const openPage = (pidx) => { page = pidx; watchTyres(page === P.car); };
         // the flap's state in a word, for its tile (the Exhaust page says it in full)
         function flapWord(v) {
             if (!v.armed) return 'Off';
@@ -403,7 +400,8 @@ mgu.run({
             const setOn = !!(cv.own && R.free && typeof ctx.openSettings === 'function');
             const sw0 = setOn ? 220 : 0, aw = 560, ax = R.x1 - margin - aw - (setOn ? sw0 + 20 : 0);
             if (wall) cv.roundRect(ax - 6, top, aw + 12, 62, 31, withAlpha('#060b16', 0.72));   // dark behind it: it reads on the grey
-            G.button(cv, t, ax, top + 6, aw, 50, albumControl.enabled() ? 'Cluster Photo Album: On' : 'Cluster Photo Album: Off', () => { albumControl.toggle(); return redraw(); },
+            G.button(cv, t, ax, top + 6, aw, 50, albumControl.enabled() ? 'Cluster Photo Album: On' : 'Cluster Photo Album: Off', () => { albumControl.toggle(page === P.home && !!ui && typeof ui.isVisible === 'function' &&
+                    ui.isVisible('MAIN') === true && (typeof ui.hasFocus !== 'function' || ui.hasFocus('MAIN') === true)); return redraw(); },
                 { key: 'cluster-photo-toggle', confirm: !albumControl.enabled() });
             text(cv, albumControl.status(), ax + aw / 2, top + 84, 17, t.dim, { align: 'center' });
             if (setOn) {
@@ -539,7 +537,7 @@ mgu.run({
                 return true;
             });
         }
-        if (ctx.onTab) ctx.onTab((i) => { if(i!==P.home&&albumControl.enabled())albumControl.stop(); page = i; watchTyres(page === P.car); return redraw(); });
+        if (ctx.onTab) ctx.onTab((i) => { page = i; watchTyres(page === P.car); return redraw(); });
 
         bg.events.on('change', () => { dirty = true; });
         bg.ambient.on('change', () => { dirty = true; });

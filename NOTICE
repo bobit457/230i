@@ -31,3 +31,55 @@ stand-in body controller.
 
 The kit's fonts carry their own licences (kit/runtime/fonts/OFL-*.txt).
 No BMW SDK or firmware file is in this folder: the head unit takes them from its own firmware when it builds the app.
+
+Cluster Photo Album — added racing photographs
+============================================
+
+Files cluster-photo-03.pics through cluster-photo-10.pics contain the following
+Creative Commons photographs. These eight image assets are licensed under
+their listed Creative Commons Attribution-ShareAlike licenses, not the MIT
+software license. They were proportionally resized, centered on a transparent
+540×380 canvas, encoded as RGBA, and compressed for the widget. Source photos
+have not been recolored or retouched. Attribution does not imply endorsement.
+The original three user-supplied photos are unchanged.
+
+cluster-photo-03.pics — 2024 6 Hours of Spa-Francorchamps Team WRT BMW M4 GT3 No.46 (DSC03892).jpg
+  Photographer: MarcelX42
+  Source: https://commons.wikimedia.org/wiki/File:2024_6_Hours_of_Spa-Francorchamps_Team_WRT_BMW_M4_GT3_No.46_(DSC03892).jpg
+  License: CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0
+
+cluster-photo-04.pics — PMR BMW 48 WGI25 13.jpg
+  Photographer: SmackJam
+  Source: https://commons.wikimedia.org/wiki/File:PMR_BMW_48_WGI25_13.jpg
+  License: CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0
+
+cluster-photo-05.pics — BMWWRT32SPA242023.jpg
+  Photographer: ACBE25
+  Source: https://commons.wikimedia.org/wiki/File:BMWWRT32SPA242023.jpg
+  License: CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0
+
+cluster-photo-06.pics — BMWWRT462023SPA24.jpg
+  Photographer: ACBE25
+  Source: https://commons.wikimedia.org/wiki/File:BMWWRT462023SPA24.jpg
+  License: CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0
+
+cluster-photo-07.pics — 2023 BMW M Hybrid V8 Daytona.jpg
+  Photographer: 350z33
+  Source: https://commons.wikimedia.org/wiki/File:2023_BMW_M_Hybrid_V8_Daytona.jpg
+  License: CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0
+
+cluster-photo-08.pics — 15BMWMHYBRIDV8LEMANS2024.jpg
+  Photographer: ACBE25
+  Source: https://commons.wikimedia.org/wiki/File:15BMWMHYBRIDV8LEMANS2024.jpg
+  License: CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0
+
+cluster-photo-09.pics — BMW M3 GT2 ILMC Zhuhai 2010.jpg
+  Photographer: Ngchikit
+  Source: https://commons.wikimedia.org/wiki/File:BMW_M3_GT2_ILMC_Zhuhai_2010.jpg
+  License: CC BY-SA 3.0 — https://creativecommons.org/licenses/by-sa/3.0
+
+cluster-photo-10.pics — BMWM4GT3WRTLM2024.jpg
+  Photographer: ACBE25
+  Source: https://commons.wikimedia.org/wiki/File:BMWM4GT3WRTLM2024.jpg
+  License: CC BY-SA 4.0 — https://creativecommons.org/licenses/by-sa/4.0
+

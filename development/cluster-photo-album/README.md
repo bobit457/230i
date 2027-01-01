@@ -1,7 +1,9 @@
 # 230i ID8 parked photo album — development branch
-The three BMW photos supplied for this repository are the only gallery assets
-in this feature, resized proportionally into metadata-free 540x380 RGBA and
-compressed as .pics. Rotation is 15 seconds per photo, 45 seconds per loop.
+The original three BMW photos supplied for this repository are preserved.
+Eight additional licensed Motorsport photos have been prepared for this local
+candidate, resized proportionally into metadata-free 540x380 RGBA and compressed
+as .pics. See the root and packaged app NOTICE for exact authors, sources and
+licenses. Rotation stays at 15 seconds per photo, 165 seconds per eleven-photo loop.
 Original uploads and private Neon Cabin album are not included.
 
 The Store repo-tree manifest retains the existing 230i app build and adds
@@ -19,9 +21,22 @@ Home contains a Cluster Photo Album on/off control, off at startup. A manually
 confirmed activation uses independently fresh explicit P selector and zero
 raw speed from M Cabin's existing read-only signal proxies; no demo or
 guessed gear. Rejected getter, unavailability, stale or unknown state,
-moving, leaving P, hiding the screen, app panic, or renderer loss stops and
-drops its own image. No automatic reactivation or widget focus. The driver
-selects 230i Photo Album in the cluster's own widget menu while parked.
+moving, leaving P, app panic, vehicle away/switching off, head-unit user-off,
+MainApp shutdown or renderer loss stops and drops its own image. No automatic
+reactivation or widget focus. The driver selects 230i Photo Album in the
+cluster's own widget menu while parked.
+
+The separate, unpublished background-persistence candidate keeps the album
+controller in the existing in-process background session, sharing the Car
+instance with the UI. It requires a confirmed, visible Home-page activation;
+switching centre-screen tabs, hiding the app or an iDrive popup does not turn
+it off. Strict fresh raw P and zero-speed checks still run when hidden. The
+album never enables itself at autostart, wake or after process termination.
+Normal process shutdown and renderer loss end the session; do not attempt to
+keep the app alive against BMW's resource limits. No change to registration,
+renderer binary, photo assets or exterior sequencer. The candidate is not
+released or installed: actual iDrive app-switch and shutdown behavior still
+needs parked in-car verification.
 
 ## Verification and remaining work
 Node syntax, simulated control tests, real upstream client protocol rotation

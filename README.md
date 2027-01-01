@@ -209,6 +209,7 @@ on a G42 (Ambient config's light functions are made for the G20 family's body mo
 
 ## Changes
 
+- **1.1.10:** The manually enabled, parked-only cluster photo album continues in its own Content slot when leaving the 230i centre screen or switching pages. Eight credited BMW Motorsport photos join the original three. Each rotates every 15 seconds; leaving Park, loss of live data, panic, renderer disconnect or shutdown turns it off. No renderer changes or automatic activation.
 - **1.1.9:** Home uses the whole screen: on iDrive 8 the screen is wider than the page, so Home now reaches both
   sides (the M logo picture unchanged, its grey carried to the edges) and the tiles spread across it. No tabs at the
   top of Home (only Settings); the pages a tile opens keep every tab, Home first. A sixth tile, **Exhaust**, with
@@ -245,3 +246,7 @@ Built on the MGU App Kit and Ambient config's light engine from
 [idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps) (MIT), unchanged. See `NOTICE` and `LICENSE`.
 
 Not made by or affiliated with BMW. BMW, M and the M logo are trademarks of BMW AG.
+
+### Cluster photo album image credits
+
+The eight additional Motorsport photos are individually credited and licensed in [NOTICE](NOTICE), also included with the app. Their Creative Commons licenses apply to the adapted image assets separately from the app software license.
