@@ -56,6 +56,11 @@ python3 -I tools/make-wallpaper-data.py /tmp/wallpaper.png apps/m230i_cabin/wall
 
 The source image is `assets/m-logo-background.jpeg`; `assets/wallpaper-preview.png` shows the crop.
 
+## App photo
+
+`apps/m230i_cabin/icon.png` (140 × 140, under 128 KiB) is the app's photo in the MGU Store list and its icon
+in the car's app list.
+
 ## Frame cost
 
 - The app's own JavaScript takes under 0.06 ms a frame on every page, against 16.7 ms for 60 fps
