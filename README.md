@@ -78,7 +78,7 @@ The lamp control is Ambient config's (the Sequencer of [idrive7-apps](https://gi
   (Settings): US, the turn signal in the red tail light (the default), or rest of world, amber.
 - **How it lights them:** the body controller's own light functions (`LEUCHTEN_FUNKTION`, body controller `0x40`):
   `22 D542` finds them (a read), `2E D542 00 <light> <time>` lights one. The body controller switches each off by itself
-  after its time (150 ms at most), so nothing runs brighter than the car makes it and nothing stays on if the app
+  after its time (600 ms at most), so nothing runs brighter than the car makes it and nothing stays on if the app
   stops. At the end every light used is sent with time 0 and the session is left (`10 01`).
 - **Off by default:** until **Let 230i flash the lights** and **Confirm**, no diagnostic link is opened, not even a
   read. **Switch off** stops a sequence or the check and sends nothing more.
@@ -86,6 +86,14 @@ The lamp control is Ambient config's (the Sequencer of [idrive7-apps](https://gi
   (the gear's own Park and the raw road speed 0, as the Home page's photo album reads them; a reading older than 1.5 s
   counts as none), someone is in the car, this page is on the screen and Stop all is off. Each is checked again before
   every flash, and the car asked 4 times a second: out of P, rolling, another page or locking up stops it.
+- **In unison:** the head unit's link takes one request at a time (about 200 ms each), so a beat's lights can't be
+  switched on at the same moment. Each is lit longer by the time the requests after it take (measured as it plays),
+  so every light of a beat is lit together for the last 150 ms and goes dark at the same moment.
+- **Stalk start** (off until **Stalk start** is switched on on the page; Ambient config's `lever.js`, unchanged):
+  flash the high beams quickly 3 times (or twice, in Settings) while parked and the sequence picked last plays, even
+  with another page on the screen; hold the flasher 2 s to stop it. It only reads the car's flasher status
+  (`statusLightStatus`, 10 times a second while it's on): the stalk, its high beam and its turn signals work as
+  always, and pulls while driving start nothing. Every other check above still holds.
 - **Limits (Ambient config's):** 30 s at most a press, then a rest at least as long, and at most 2 minutes in any 10.
   The ambient light's own writes wait meanwhile.
 - **The body controller:** this 230i's logs show body module `0F2680` (BDC_G05), one that Ambient config's light
@@ -171,7 +179,7 @@ node tests/test_static.js ../idrive7-apps   # Node 8 rules, kit unchanged from u
 
 ## Checked here and still needs the car
 
-Checked: the tests above pass (309, 51,608, 74, 15 and 506 checks), and every page renders in the kit's own emulator
+Checked: the tests above pass (309, 63,988, 74, 20 and 510 checks), and every page renders in the kit's own emulator
 (`screenshots/`), placed in the iDrive 8 screen (2880 × 960, app area 0,76 2880 × 764).
 
 Still needs the car: the head unit's own build and install, the real GPU drawing, and the outside lights' sequence
@@ -179,6 +187,11 @@ on a G42 (Ambient config's light functions are made for the G20 family's body mo
 
 ## Changes
 
+- **1.1.6:** Bo's Double flash as the Exterior page's second sequence: the left parking light and left turn signals
+  flash twice, then the right's, round and round. The picture shows the mirror turn signals and the tail lights with
+  the parking light. A beat's lights now flash in unison (the earlier ones lit longer, so all go dark together).
+  Stalk start: 2 or 3 quick high beam flashes while parked play the sequence picked last; the
+  flasher held 2 s stops it.
 - **1.1.5:** an Exterior page: a light sequencer for the outside lights, made for the G42 (its lights, its picture,
   Check my lights, your own sequences), on Ambient config's lamp control; off until switched on there, parked only.
 - **1.1.4:** the Home tiles show Bo's own pictures (the name is in each picture, the tile's line under it); the

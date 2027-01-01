@@ -441,6 +441,11 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
         ok(h.last.buttons.some((b) => b.key === 'seq-play' && b.busy) && !h.find('seq-play'), 'Exterior, on but not known parked: Play can\'t be pressed');
         ok(hasText(h, /Reading the gear and speed|No live data|Put the car in P|standing still/), 'Exterior: says what it waits for');
         ok(!!h.find('ext-disarm'), 'Exterior, on: a switch-off');
+        ok(h.values.extLever === false && !!h.find('ext-stalk'), 'Exterior: stalk start off by default, its switch there');
+        await h.press('ext-stalk'); await h.frame();
+        ok(h.values.extLever === true && h.last.buttons.some((b) => b.key === 'ext-stalk' && b.label === 'Stalk start: On'), 'Exterior: stalk start switched on');
+        layoutOk(h, 'Exterior (stalk on)');
+        await h.press('ext-stalk'); await h.frame();
         ok(h.last.buttons.some((b) => b.key === 'ext-check' && b.busy && b.confirm) && !h.find('ext-check'), 'Exterior, not parked: Check my lights can\'t be pressed, and asks to confirm');
         layoutOk(h, 'Exterior (on, not parked)');
         // the gate: every check, in order

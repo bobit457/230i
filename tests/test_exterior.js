@@ -27,7 +27,7 @@ class FakeDiag {
     async physical(target, sid, data) {
         const b = [target, sid].concat(data);
         this.sent.push(b.map((x) => (x < 16 ? '0' : '') + x.toString(16).toUpperCase()).join(' '));
-        await new Promise((r) => setTimeout(r, 2));
+        await new Promise((r) => setTimeout(r, FakeDiag.delay || 2));
         if (FakeDiag.refuse && sid === 0x2E) return [0x7F, sid, FakeDiag.refuse];
         if (FakeDiag.lacks && sid === 0x2E && FakeDiag.lacks.indexOf(data[3]) >= 0 && (data[4] || data[5])) return [0x7F, sid, 0x31];
         if (target === 0x40 && sid === 0x22 && data[0] === 0xD5 && data[1] === 0x42) return [0x62, 0xD5, 0x42].concat(new Array(19).fill(0));  // 22 bytes: BDC_G05
@@ -70,7 +70,8 @@ function rig(o) {
         settings: { get: (k) => values[k], set: (k, v) => { values[k] = v; } },
         log: { info: (m) => logs.push(m), warn: (m) => logs.push('WARN ' + m), error: (m) => logs.push('ERR ' + m) },
         dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ext-')),
-        signals: { loadConfig: () => ({ fields: { statusCarSpeed2: { getter: true }, DataPowerTrain2: { getter: true }, statusGearboxDrive: { getter: true } } }) },
+        signals: { watch: (iface, inst, handlers) => { ctx.watched = { iface, handlers }; return Promise.resolve({ shutdown() { ctx.unwatched = (ctx.unwatched || 0) + 1; } }); },
+            loadConfig: () => ({ fields: { statusCarSpeed2: { getter: true }, DataPowerTrain2: { getter: true }, statusGearboxDrive: { getter: true } } }) },
         onPanic: (fn) => { ctx.panic = fn; },
     };
     const holds = [];
@@ -133,9 +134,11 @@ const flashes = (d) => d.sent.filter((s) => /^40 2E D5 42 00 .. 00 (?!00)/.test(
         const d = diag(), f = flashes(d);
         assert.ok(d.sent.indexOf('40 10 03') >= 0, 'extended session');
         assert.ok(f.length >= 2, 'flashes: ' + f.length);
-        // the first sequence's first beat: parking left and right, 250 ms a beat: 150 ms lit at most (0F)
-        assert.ok(/^40 2E D5 42 00 10 00 0F$/.test(f[0]), f[0]);
-        f.forEach((s) => assert.ok(parseInt(s.slice(-2), 16) <= 15, 'at most 150 ms: ' + s));
+        // the first sequence's first beat: parking left, then right; the first lit longer by the link's request time,
+        // so both go dark together (the last 150 ms lit together)
+        assert.ok(/^40 2E D5 42 00 10 00 ..$/.test(f[0]) && /^40 2E D5 42 00 11 00 0F$/.test(f[1]), f.slice(0, 2).join(' | '));
+        assert.ok(parseInt(f[0].slice(-2), 16) > 15, 'the first light lit longer: ' + f[0]);
+        f.forEach((s) => assert.ok(parseInt(s.slice(-2), 16) <= 60, 'at most 600 ms: ' + s));
         // the end: every light used, time 0, then the default session
         const end = d.sent.slice(d.sent.lastIndexOf('40 10 03'));
         assert.strictEqual(end[end.length - 1], '40 10 01');
@@ -241,9 +244,9 @@ const flashes = (d) => d.sent.filter((s) => /^40 2E D5 42 00 .. 00 (?!00)/.test(
         g.x.stop();
         await p;
         const f = flashes(diag());
-        assert.strictEqual(f[0], '40 2E D5 42 00 05 00 0F', 'beat 1: high beam');
-        assert.ok(f[1] === '40 2E D5 42 00 0C 00 0F' && f[2] === '40 2E D5 42 00 0F 00 0F', 'beat 2: brake and reverse: ' + f.slice(1, 3).join(' | '));
-        assert.ok(f.every((x) => / 00 (05|0C|0F) 00 0F$/.test(x)), 'only the tapped lights');
+        assert.strictEqual(f[0], '40 2E D5 42 00 05 00 0F', 'beat 1: high beam alone, 150 ms');
+        assert.ok(/^40 2E D5 42 00 0C 00 ..$/.test(f[1]) && f[2] === '40 2E D5 42 00 0F 00 0F', 'beat 2: brake and reverse: ' + f.slice(1, 3).join(' | '));
+        assert.ok(f.every((x) => / 00 (05|0C|0F) 00 ..$/.test(x)), 'only the tapped lights');
         const saved = Presets.load(path.join(g.ctx.dataDir, 'exterior_presets.json'));
         assert.strictEqual(saved[2].name, 'Mine 3');
         assert.deepStrictEqual(saved[2].beats.slice(0, 3), [['high'], ['brake', 'reverse'], []]);
@@ -306,6 +309,108 @@ const flashes = (d) => d.sent.filter((s) => /^40 2E D5 42 00 .. 00 (?!00)/.test(
         g.x.stop();
         await p;
         assert.ok(flashes(diag()).length > 0 && flashes(diag()).every((x) => !/ 00 (08|0E) 00 /.test(x)));
+    });
+
+    await t('Double flash: left ring + left turn signals twice, then the right, round and round', async () => {
+        const g = rig({ settings: { extArm: 'on' } });
+        await sleep(30);
+        g.x.pick(1);
+        assert.strictEqual(g.x.view().preset.name, 'Double flash');
+        await g.check();
+        const p = g.x.play();
+        const keep = setInterval(() => g.check(), 250);
+        await sleep(1700);
+        clearInterval(keep);
+        g.x.stop();
+        await p;
+        const f = flashes(diag()).map((x) => x.slice(15, 17));
+        // parking left 10, turn left 06 (x2), then parking right 11, turn right 07 (x2)
+        assert.deepStrictEqual(f.slice(0, 8), ['10', '06', '10', '06', '11', '07', '11', '07'], f.join(' '));
+    });
+
+    // the flasher as the car sends it: a quick pull is on then off
+    const pull = async (g, ms) => { const h = g.ctx.watched.handlers.statusLightStatus; h({ statusMainBeam_headlightFlasher: 'EIN' }); await sleep(ms || 120); h({ statusMainBeam_headlightFlasher: 'AUS' }); await sleep(150); };
+    await t('stalk start: off by default, no flasher read; switched on, 3 quick pulls in P play the picked sequence without the page', async () => {
+        const g = rig({ settings: { extArm: 'on' } });
+        await sleep(30);
+        assert.ok(!g.ctx.watched, 'off: the flasher is not read');
+        g.x.setStalk(true);
+        await sleep(5);
+        assert.strictEqual(g.ctx.watched.iface, 'de.bmw.infotainment.vehicle.Vehicle2');
+        g.x.pick(1);                       // Double flash
+        g.state.shown = false;             // another page on the screen
+        g.ctx.watched.handlers.statusLightStatus({ statusMainBeam_headlightFlasher: 'AUS' });
+        await sleep(1100);                 // the flasher off a while first (lever.js: ARM_MS)
+        await pull(g); await pull(g);
+        assert.strictEqual(flashes(diag()).length, 0, 'two pulls of three: nothing');
+        await pull(g);
+        await sleep(200);
+        assert.strictEqual(g.x.lamps.running, 'sequence', 'started by the stalk');
+        const f = flashes(diag()).map((x) => x.slice(15, 17));
+        assert.deepStrictEqual(f.slice(0, 2), ['10', '06']);
+        g.x.stop();
+        await sleep(300);
+    });
+
+    await t('stalk: pulls while not in P or rolling start nothing; the flasher held 2 s stops a run', async () => {
+        const g = rig({ settings: { extArm: 'on', extLever: true, extLeverPulls: '2' } });
+        await sleep(30);
+        g.ctx.watched.handlers.statusLightStatus({ statusMainBeam_headlightFlasher: 'AUS' });
+        g.car.gear = 'D'; g.car.raw = 900;
+        await sleep(1100);
+        await pull(g); await pull(g);
+        await sleep(100);
+        assert.strictEqual(flashes(diag()).length, 0, 'driving: nothing');
+        assert.ok(g.logs.some((l) => /not started/.test(l)), 'the log says why');
+        g.car.gear = 'P'; g.car.raw = 0;
+        await sleep(2100);                 // the cool-down after a set, then off long enough
+        await pull(g); await pull(g);
+        await sleep(200);
+        assert.strictEqual(g.x.lamps.running, 'sequence', 'parked: twice starts it');
+        const h = g.ctx.watched.handlers.statusLightStatus;
+        h({ statusMainBeam_headlightFlasher: 'EIN' });
+        const keep = setInterval(() => { h({ statusMainBeam_headlightFlasher: 'EIN' }); g.check(); }, 100);
+        await sleep(2400);
+        clearInterval(keep);
+        h({ statusMainBeam_headlightFlasher: 'AUS' });
+        await sleep(300);
+        assert.strictEqual(g.x.lamps.running, null, 'held: stopped');
+        assert.strictEqual(diag().sent[diag().sent.length - 1], '40 10 01');
+    });
+
+    await t('stalk: switched off, or the sequencer switched off, stops reading the flasher', async () => {
+        const g = rig({ settings: { extArm: 'on', extLever: true } });
+        await sleep(10);
+        assert.ok(g.ctx.watched);
+        g.x.setStalk(false);
+        await sleep(5);
+        assert.strictEqual(g.ctx.unwatched, 1);
+    });
+
+    await t('unison: a beat\'s lights go dark together, whatever the link takes', async () => {
+        const { unisonTicks } = require(path.join(APP, 'mc_exterior'));
+        assert.strictEqual(unisonTicks(0, 200), 15);
+        assert.strictEqual(unisonTicks(1, 200), 35);          // lit 350 ms: 200 ms until the next is on, then 150 together
+        assert.strictEqual(unisonTicks(2, 200), 55);
+        assert.strictEqual(unisonTicks(5, 400), 60);          // never more than 600 ms
+        // a slow link (250 ms a request): the Double flash's ring is lit longer, learned as it plays
+        FakeDiag.delay = 250;
+        const g = rig({ settings: { extArm: 'on' } });
+        await sleep(1500);
+        assert.strictEqual(g.x.lamps.kind, 'fn');
+        g.x.pick(1);
+        await g.check();
+        const keep = setInterval(() => g.check(), 250);
+        const p = g.x.play();
+        await sleep(3500);
+        clearInterval(keep);
+        g.x.stop();
+        await p;
+        FakeDiag.delay = 0;
+        const f = flashes(diag());
+        const rings = f.filter((x) => / 00 1[01] 00 /.test(x)).map((x) => parseInt(x.slice(-2), 16)), turns = f.filter((x) => / 00 0[67] 00 /.test(x));
+        assert.ok(turns.every((x) => / 00 0F$/.test(x)), 'each turn signal 150 ms, the last of its beat');
+        assert.ok(rings[rings.length - 1] >= 36 && rings[rings.length - 1] <= 42, 'the ring lit ~400 ms on a 250 ms link: ' + rings.join(','));
     });
 
     await t('shortNote: every line fits the page', async () => {

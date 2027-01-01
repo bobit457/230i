@@ -24,6 +24,12 @@
  *   standstill, read live from the car (the gear's own Park and the raw road speed 0, as the Home page's photo album
  *   reads them; a reading older than 1.5 s counts as none). The ambient light's own writes wait while a sequence runs.
  *
+ * Stalk start (setting extLever, off until switched on on the page; Ambient config's lever.js, unchanged): 2 or 3 quick
+ * pulls of the headlight flasher (extLeverPulls) play the sequence picked last, and the flasher held 2 s stops it. It
+ * only reads the car's flasher status (Vehicle2 statusLightStatus, 10 times a second while it is switched on): the
+ * stalk, its high beam and its turn signals do what they always do. The same checks hold as for Play, but the page
+ * needn't be open; pulls while driving start nothing (the log says why).
+ *
  *   const x = exteriorLights(ctx, car, bg, changed, { shown: () => bool })
  *   x.armed()  x.setArmed(on)  x.view()  x.play()  x.stop()  x.pick(i)  x.toggle(beat, light)  x.clear()  x.effect()
  *   x.beatLen()   (a slot tapped or cleared is yours: named Mine 1 to 6, kept in the data folder)
@@ -36,6 +42,7 @@ const { Diag } = require('./kit/diag');
 const { Lamps } = require('./lamps');
 const Presets = require('./presets');   // the grid's helpers and effects (230i has its own starting sequences, below)
 const { drawExteriorPage } = require('./mc_extview');
+const { Lever, Beams, leverLog, pullsOf } = require('./lever');
 
 const PARK_FIELDS = ['DataPowerTrain2', 'statusGearboxDrive'];
 const FRESH_MS = 1500;              // a Park or speed reading counts this long
@@ -43,6 +50,12 @@ const CHECK_MS = 250;               // how often the car is asked while the page
 const BEAT_MS = [200, 250, 300, 400, 500];
 const PRESETS_FILE = 'exterior_presets.json';
 const LIGHTS_FILE = 'exterior_lights.json';     // what Check my lights found: { at, took: [fn], refused: { fn: why } }
+const FLASH_MS = 150;               // the lights of a beat lit together this long, then dark together
+const REQ_MS = 200;                 // one request on the head unit's link, until measured
+const MAX_TICKS = 60;               // the longest any light is lit for a beat: 600 ms (the body controller's own timer)
+/** The time (10 ms steps) for a beat's light with `after` requests still to send after it: lit until the last one's flash ends. */
+const unisonTicks = (after, req) => Math.max(3, Math.min(MAX_TICKS, Math.round((FLASH_MS + after * req) / 10)));
+const PLAY_MS = 30000;              // one press: at most 30 s (lamps.js's, strobe.js MAX_MS)
 const CHECK_FLASH = 15;             // a light's flash in the check: 150 ms (10 ms steps), as long as a beat's
 const CHECK_GAP_MS = 700;           // from one light to the next, so each can be seen
 // every light function the body controller has (strobe.js F), in the grid's order
@@ -55,7 +68,10 @@ const mk = (f) => Array.from({ length: 16 }, (_, i) => f(i));
 // the six starting sequences, on the G42's lights
 const G42_DEFAULTS = [
     { name: '230i Welcome', beatMs: 250, beats: mk((i) => [['parkL', 'parkR'], ['cornL', 'cornR'], ['high'], ['brake'], ['reverse'], ['high', 'brake']][Math.min(5, Math.floor(i / 3))]) },
-    { name: 'Wig-wag', beatMs: 300, beats: mk((i) => (i % 2 ? ['cornR', 'indR'] : ['cornL', 'indL'])) },
+    // Bo's: every light of the left side but the headlights' beams flashes twice in unison, then the right's, round and
+    // round: the side's parking light (the ring in the headlight and the tail light) and its turn signal (front, mirror,
+    // rear). The cornering light is in the headlight, left out; brake, reverse and the fog lights aren't one side's.
+    { name: 'Double flash', beatMs: 200, beats: mk((i) => (i % 2 ? [] : Math.floor(i / 4) % 2 ? ['parkR', 'indR'] : ['parkL', 'indL'])) },
     { name: 'M Pulse', beatMs: 250, beats: mk((i) => (i % 4 === 0 ? ['high', 'brake'] : i % 4 === 2 ? ['parkL', 'parkR'] : [])) },
     { name: 'Rear L', beatMs: 300, beats: mk((i) => (i % 2 ? ['reverse'] : ['brake'])) },
     { name: 'Sweep', beatMs: 200, beats: mk((i) => [['indL'], ['parkL'], ['cornL'], ['high'], ['cornR'], ['parkR'], ['indR'], ['parkR'], ['cornR'], ['high'], ['cornL'], ['parkL']][i % 12]) },
@@ -89,6 +105,8 @@ function exteriorLights(ctx, car, bg, changed, opts) {
     const P = Presets;
     const repaint = () => { if (changed) changed(); };
     const armed = () => settings.get('extArm') === 'on';
+    let reqMs = REQ_MS;              // how long one request takes on the link now (measured as a sequence plays)
+    let byStalk = false;             // a run started with the stalk: the page needn't be on the screen
     let panicked = false, lamps = null, starting = null, finding = false, slot = 0, readings = { speed: null, park: null }, asking = false;
 
     // ---- the six sequences, kept in the data folder ----
@@ -171,7 +189,7 @@ function exteriorLights(ctx, car, bg, changed, opts) {
         if (!armed()) return 'Switched off: nothing is sent to the car';
         if (panicked) return 'Stop all is on';
         if (bg && bg.away && bg.away()) return 'Nobody in the car';
-        if (!shown()) return 'Open the Exterior page to play';
+        if (!shown() && !byStalk) return 'Open the Exterior page to play';
         const p = parked();
         return p.ok ? null : p.why;
     }
@@ -200,6 +218,115 @@ function exteriorLights(ctx, car, bg, changed, opts) {
         catch (e) { log.warn('exterior find: ' + ((e && e.message) || e)); }
         finally { finding = false; repaint(); }
     }
+    function play() {
+        if (!lamps || finding || lamps.kind !== 'fn' || gate() || carWhy() || lamps.running) return Promise.resolve(null);
+        const p = presets[slot], ok = usable();
+        // only the lights this car takes (or every G42 has, before the check): no other is ever sent
+        const beats = p.beats.map((b) => b.filter((fn) => ok.indexOf(fn) >= 0));
+        if (!beats.some((b) => b.length)) return Promise.resolve(null);
+        return lamps._held(() => runSeq(beats, p.beatMs, 10)).catch((e) => log.warn('exterior: ' + e)).then(repaint);
+    }
+
+    /**
+     * A sequence, in unison: the head unit's link takes one request at a time (about 200 ms each), so the lights of a
+     * beat can't be switched on at the same moment. Each is lit longer by the time the requests after it take (measured
+     * as it plays), so every light of a beat is lit together for the last FLASH_MS and goes dark at the same moment. The
+     * body controller still switches each off by itself (at most MAX_TICKS). Otherwise as lamps.js's play: the
+     * session, the checks before every flash, 30 s at most, the rest after, every used light sent with time 0 and the
+     * session left at the end.
+     */
+    async function runSeq(seq, beatMs, loops) {
+        if (lamps.running) return;
+        const why = lamps._resting() || gate();
+        if (why) { lamps._say('Sequence not started: ' + why, 'warn'); return; }
+        lamps.running = 'sequence'; lamps._stop = false; lamps._say('Sequence starting...');
+        const t0 = now(), used = {};
+        let end = null, beats = 0;
+        try {
+            const r = await lamps._ask(lamps.fnAt, 0x10, [0x03]);
+            if (!r || r[0] !== 0x50) { end = ['Sequence: the body controller refused the diagnostic session', 'warn']; return; }
+            lamps._say('Sequence on');
+            for (let k = 0; k < loops * seq.length && !lamps._stop; k++) {
+                const stopWhy = gate();
+                if (stopWhy) { end = ['Sequence stopped: ' + stopWhy, 'warn']; break; }
+                if (now() - t0 > PLAY_MS) { end = ['Sequence done (' + PLAY_MS / 1000 + ' s at most)', 'dim']; break; }
+                const at = now(), names = (seq[k % seq.length] || []).slice();
+                lamps.beat = k % seq.length; lamps.emit('beat', lamps.beat);
+                for (let i = 0; i < names.length; i++) {
+                    if (lamps._stop) break;
+                    const blocked = gate();
+                    if (blocked) { end = ['Sequence stopped: ' + blocked, 'warn']; break; }
+                    const ticks = unisonTicks(names.length - 1 - i, reqMs);
+                    const t1 = now();
+                    const res = await lamps._fn(names[i], ticks);
+                    reqMs = Math.round(reqMs * 0.7 + Math.max(20, Math.min(600, now() - t1)) * 0.3);
+                    used[names[i]] = true;
+                    if (res !== true) { end = ['Sequence stopped: refused (' + res + ')', 'warn']; break; }
+                }
+                if (end) break;
+                beats++;
+                // a beat lasts its length, and at least until its lights have gone dark together
+                const left = Math.max(beatMs, names.length ? FLASH_MS : 0) - (now() - at);
+                if (!lamps._stop && left > 0) await lamps.sleep(left);
+            }
+            if (!end) end = [lamps._stop ? 'Sequence stopped' : 'Sequence done', 'dim'];
+        } finally {
+            for (const name of Object.keys(used)) await lamps._fn(name, 0);
+            await lamps._ask(lamps.fnAt, 0x10, [0x01]);
+            lamps.running = null; lamps.beat = null;
+            if (beats > 0 || Object.keys(used).length) lamps._rest(t0);
+            if (!end) end = ['Sequence stopped', 'warn'];
+            log.info('exterior: ' + end[0] + ' after ' + beats + ' beats (link ' + reqMs + ' ms a request)');
+            lamps._say(end[0], end[1]);
+        }
+    }
+
+    // ---- the stalk: quick flasher pulls start the sequence, the flasher held stops it (reads only) ----
+    const stalkOn = () => armed() && settings.get('extLever') === true;
+    const lever = new Lever({ pulls: settings.get('extLeverPulls'), hold: 2000 });
+    const beams = new Beams(), says = leverLog(log);
+    let stalkWatch = null, stalkRun = false;
+    async function stalkRead(on) {
+        const t = now();
+        if (beams.took) lever.count = 0;
+        if (lamps && lamps.running) {
+            stalkRun = true;
+            if (lever.flashing(on, t)) { log.info('exterior: stopped with the flasher held'); lamps.stop(); }
+            return;
+        }
+        if (stalkRun) { stalkRun = false; lever.flashEnd(t); }
+        const from = lever.onAt, set = lever.beam(on, t);
+        if (on === false && from !== null) says.pull(t - from, set ? lever.pulls : lever.count, lever.pulls);
+        if (!set || !stalkOn()) return;
+        lever.cool(t);
+        await check();
+        byStalk = true;
+        const why = !lamps ? 'not ready' : carWhy() || (lamps.running ? 'already running' : gate());
+        if (why) { byStalk = false; says.refused(why); repaint(); return; }
+        log.info('exterior: started with the stalk (' + presets[slot].name + ')');
+        try { await play(); } finally { byStalk = false; }
+    }
+    function watchStalk() {
+        if (stalkWatch || !stalkOn() || !ctx.signals || !ctx.signals.watch) return;
+        stalkWatch = Promise.resolve(ctx.signals.watch('de.bmw.infotainment.vehicle.Vehicle2', '1', {
+            statusLightStatus: (v) => {
+                const raw = v && v.statusMainBeam_headlightFlasher;
+                says.value('flasher', raw);
+                stalkRead(beams.flasher(raw)).catch((e) => log.warn('exterior stalk: ' + e));
+            },
+        }, log, { pollMs: 100 })).catch((e) => { stalkWatch = null; log.warn('exterior stalk: ' + ((e && e.message) || e)); return null; });
+    }
+    function unwatchStalk() {
+        if (!stalkWatch) return;
+        const w = stalkWatch; stalkWatch = null;
+        w.then((r) => r && r.shutdown && r.shutdown()).catch(() => {});
+    }
+    if (settings.onChange) settings.onChange((key) => {
+        if (key === 'extLeverPulls') lever.pulls = pullsOf(settings.get('extLeverPulls'));
+        if (key === 'extLever' || key === 'extArm') { if (stalkOn()) watchStalk(); else unwatchStalk(); }
+    });
+    watchStalk();
+
     async function runCheck() {
         if (lamps.running) return;
         lamps.running = 'learn'; lamps._stop = false;
@@ -254,22 +381,19 @@ function exteriorLights(ctx, car, bg, changed, opts) {
         gate,
         /** On: after the page's confirm press. Off: a sequence stopped first, then nothing more is sent. */
         async setArmed(on) {
-            if (on) { settings.set('extArm', 'on'); return start(); }
+            if (on) { settings.set('extArm', 'on'); watchStalk(); return start(); }
             if (lamps && lamps.running) lamps.stop();
             settings.set('extArm', 'off');
+            unwatchStalk();
             log.info('exterior: switched off in the app');
             repaint();
             return null;
         },
         lookAgain: () => look(),
-        play() {
-            if (!lamps || gate() || carWhy() || lamps.running) return Promise.resolve(null);
-            const p = presets[slot], ok = usable();
-            // only the lights this car takes (or every G42 has, before the check): no other is ever sent
-            const beats = p.beats.map((b) => b.filter((fn) => ok.indexOf(fn) >= 0));
-            if (!beats.some((b) => b.length)) return Promise.resolve(null);
-            return lamps.play(beats, { beatMs: p.beatMs, loops: 10 }).catch((e) => log.warn('exterior: ' + e)).then(repaint);
-        },
+        /** Stalk start on or off (its checks are Play's, the page aside). */
+        setStalk(on) { settings.set('extLever', !!on); if (stalkOn()) watchStalk(); else unwatchStalk(); repaint(); },
+        stalkRead: (on) => stalkRead(on),
+        play: () => play(),
         stop() { if (lamps) lamps.stop(); repaint(); },
         /**
          * Check my lights: each of the 11 light functions flashed once (150 ms, 0.7 s apart), with the same checks as a
@@ -311,6 +435,7 @@ function exteriorLights(ctx, car, bg, changed, opts) {
                 presets, slot, preset: p, playing, beat, rows: rows(), learned: !!learned, checking: chk,
                 lit: chk ? new Set(chk.name ? [chk.name] : []) : new Set(P.lit(p, beat === null || beat === undefined ? 0 : beat)),
                 tail: settings.get('extTail') === 'row' ? 'row' : 'us',
+                stalk: settings.get('extLever') === true, pulls: pullsOf(settings.get('extLeverPulls')),
                 armed: armed(), state, carWhy: carWhy(), kindName: lamps && lamps.kindName,
                 blocked: playing || chk ? null : !armed() ? gate() : finding || !lamps ? 'Looking for the body controller...' : carWhy() || gate(),
                 note: chk ? 'Checking: ' + chk.label + ' (' + (chk.at + 1) + ' of ' + chk.n + ')' : shortNote(lamps && lamps.note), noteType: lamps && lamps.noteType,
@@ -323,4 +448,4 @@ function exteriorLights(ctx, car, bg, changed, opts) {
 /** The Exterior page (mc_extview.js), drawn from x.view(), its presses going back to x. */
 function drawExterior(cv, t, x, G, draw) { return (draw || drawExteriorPage)(cv, t, x.view(), x, G); }
 
-module.exports = { exteriorLights, drawExterior, parkedNow, shortNote, FRESH_MS, PRESETS_FILE, LIGHTS_FILE, ALL, G42, G42_DEFAULTS };
+module.exports = { unisonTicks, exteriorLights, drawExterior, parkedNow, shortNote, FRESH_MS, PRESETS_FILE, LIGHTS_FILE, ALL, G42, G42_DEFAULTS };

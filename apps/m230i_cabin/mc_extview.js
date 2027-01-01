@@ -20,7 +20,7 @@ const at = (box, u, v) => [box.l + u * box.w, box.t + v * box.h];
 
 /**
  * The G42 from above: a long bonnet, the coupe's short roof and its wide rear haunches, the double kidney, L-shaped
- * tail lights. Its lamps: in each headlight the daytime / parking ring along the top, the high beam inside, the
+ * tail lights. Its lamps: a turn signal in each mirror; in each headlight the daytime / parking ring along the top, the high beam inside, the
  * cornering light outside and the turn signal under it (the G42's is in the headlight); the fog lights low in the
  * bumper; at the back the L-shaped tail lights (brake), the reversing light inside them, the rear fog light low in the
  * bumper, and the rear turn signal: on a US car the red lamp itself, elsewhere an amber strip.
@@ -78,6 +78,12 @@ function g42View(cv, t, x, y, w, h, lit, o) {
     // rear: the L of each tail light, the reversing light inside it, the rear fog light low on the left
     const TAIL = [[0.03, 0.9], [0.08, 0.9], [0.1, 0.955], [0.34, 0.965], [0.34, 0.985], [0.08, 0.98], [0.03, 0.95]];
     lamp('brake', TAIL, 1); lamp('brake', mirror(TAIL), 1);
+    // a side's parking light is its tail light too (dimmer than the brake light)
+    if (has('parkL') && lit.has('parkL') && !lit.has('brake')) cv.fill(P(TAIL), withAlpha(RED, 0.6));
+    if (has('parkR') && lit.has('parkR') && !lit.has('brake')) cv.fill(P(mirror(TAIL)), withAlpha(RED, 0.6));
+    // the turn signal in each mirror
+    const MIRROR = [[-0.07, 0.405], [0.02, 0.392], [0.02, 0.402], [-0.07, 0.415]];
+    lamp('indL', MIRROR); lamp('indR', mirror(MIRROR));
     if (o.tail === 'row') {
         const ind = [[0.14, 0.958], [0.24, 0.962], [0.24, 0.972], [0.14, 0.97]];
         lamp('indL', ind); lamp('indR', mirror(ind));
@@ -121,7 +127,9 @@ function drawExteriorPage(cv, t, v, x, G) {
     if (!v.checking && v.beat !== null && v.beat !== undefined) cv.strokeRoundRect(gx + v.beat * cw, gy - 4, cw, gh + 8, 6, 2, v.playing ? t.warn : withAlpha('#ffffff', 0.7));
     for (let b = 0; b < 16; b += 4) text(String(b + 1), gx + b * cw + cw / 2, gy + gh + 16, 14, t.dim, { align: 'center' });
     // the last row: what to do, Check my lights, Effect, Clear
-    const hint = !v.learned ? 'Check my lights flashes each outside light once, parked.' : 'Tap a cell to switch that light in that beat. Saved by itself.';
+    const hint = !v.learned ? 'Check my lights flashes each outside light once, parked.'
+        : v.stalk && v.armed ? 'Stalk: flash the high beams ' + (v.pulls === 2 ? 'twice' : v.pulls + ' times') + ' quickly, parked. Hold 2 s to stop.'
+            : 'Tap a cell to switch that light in that beat. Saved by itself.';
     text(hint, 44, 494, 16, !v.learned && v.armed ? t.warn : t.dim);
     if (v.armed && v.state === 'ready') {
         G.button(cv, t, 548, 464, 240, 42, v.checking ? 'Checking...' : v.learned ? 'Check again' : 'Check my lights', () => x.checkLights(),
@@ -129,6 +137,9 @@ function drawExteriorPage(cv, t, v, x, G) {
     }
     G.button(cv, t, 800, 464, 164, 42, v.effectName ? v.effectName : 'Effect', () => x.effect(), { key: 'seq-effect', busy });
     G.button(cv, t, 976, 464, 140, 42, 'Clear', () => x.clear(), { confirm: true, key: 'ext-clear', busy });
+    // the stalk start, beside the switch
+    G.button(cv, t, 560, 54, 262, 42, v.stalk ? 'Stalk start: On' : 'Stalk start: Off', () => x.setStalk(!v.stalk),
+        { key: 'ext-stalk', primary: v.stalk, busy: !v.armed });
     // the switch, top right of the grid's panel
     if (!v.armed) {
         G.button(cv, t, 836, 54, 280, 42, 'Let 230i flash the lights', () => x.setArmed(true), { primary: true, confirm: true, key: 'ext-arm' });

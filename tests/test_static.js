@@ -17,7 +17,7 @@ const UP = process.argv[2] || path.join(__dirname, '..', '..', 'idrive7-apps');
 const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exhaust.js', 'mc_stats.js', 'mc_sdkguard.js', 'mc_tiles.js', 'mc_exterior.js', 'mc_extview.js'];
 const REUSED = ['ambient.js', 'lights.js', 'lin.js', 'scenes.js', 'control.js', 'others.js'];
 // the outside lights' sequencer: Ambient config's own files (apps/ambient_config), unchanged
-const SEQ = ['strobe.js', 'lamps.js', 'presets.js'];
+const SEQ = ['strobe.js', 'lamps.js', 'presets.js', 'lever.js'];
 // the exhaust flap: Engine Config's own files (apps/live_adjustments), unchanged
 const FLAP = ['controller.js', 'diaglink.js', 'adapters.js', 'real_adapters.js', 'mhd.js', 'one_unit.js', 'auto.js', 'rescan.js'];
 const read = (p) => fs.readFileSync(p, 'utf8');

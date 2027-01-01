@@ -18,7 +18,7 @@ const APP = path.join(__dirname, '..', 'apps', 'm230i_cabin');
 const FONTS = path.join(__dirname, '..', 'kit', 'runtime', 'fonts');
 const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exterior.js', 'mc_extview.js'];
 // Ambient config's sequence helpers: pure (no car), run for real so the Exterior page's grid is checked
-const REAL = ['presets.js'];
+const REAL = ['presets.js', 'lever.js'];
 
 // ---- fonts, as data: which characters each size has, and their advances ----
 const fontCache = {};
