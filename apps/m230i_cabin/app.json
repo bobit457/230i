@@ -1,8 +1,8 @@
 {
   "id": "m230i_cabin",
   "title": "230i",
-  "description": "Ambient light in any colour (per upper and lower lights, effects, a colour per driving mode), plus live engine, warm-up, car status and trip pages, in BMW M colours at 60 fps. An Exhaust page opens or closes the exhaust flap, hands it back to the car or follows the driving mode. Read-only apart from the ambient light and the exhaust flap, which it changes only after you switch each on in the app.",
-  "version": "1.1.4",
+  "description": "Ambient light in any colour (per upper and lower lights, effects, a colour per driving mode), plus live engine, warm-up, car status and trip pages, in BMW M colours at 60 fps. An Exhaust page opens or closes the exhaust flap, hands it back to the car or follows the driving mode. An Exterior page plays your own sequences on the G42's outside lights, parked only. Read-only apart from the ambient light, the exhaust flap and the outside lights, which it changes only after you switch each on in the app.",
+  "version": "1.1.5",
   "vendor": "custom",
   "loggingId": "OAC7",
   "iconGlyph": "MC",
@@ -127,6 +127,8 @@
     { "key": "restore", "label": "Own colour back after a driving mode", "type": "bool", "default": true, "hidden": true },
     { "key": "drive", "label": "Steering wheel on the", "type": "choice", "default": "lhd", "options": [["lhd", "Left (left-hand drive)"], ["rhd", "Right (right-hand drive)"]] },
 
+    {"key": "extArm", "label": "Outside lights sequencer (switched on and off on the Exterior page)", "type": "choice", "default": "off", "hidden": true, "options": [["off", "Off \u00b7 nothing is sent (safe)"], ["on", "On \u00b7 plays only parked, with the page open"]]},
+    {"key": "extTail", "label": "Exterior page picture: rear turn signals", "type": "choice", "default": "us", "options": [["us", "US: in the red tail lights"], ["row", "Rest of world: amber"]]},
     {"key": "arm", "label": "Exhaust flap", "type": "choice", "default": "off", "options": [["off", "Disarmed · simulated (safe)"], ["on", "Armed · actuates the real valve"]]},
     {"key": "hold", "label": "Exhaust flap: hold Open / Close", "type": "choice", "default": "on", "options": [["on", "On · sent again every 15 s"], ["fast", "On · sent again every 5 s (open sooner after start)"], ["off", "Off · the car takes over after ~20 s"]]},
     {"key": "openAtStart", "label": "Exhaust flap: open after every start", "type": "choice", "default": "off", "when": {"arm": ["on"], "hold": ["on", "fast"]}, "options": [["off", "Off"], ["on", "On · the flap opens by itself"]]},

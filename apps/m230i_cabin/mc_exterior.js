@@ -1,0 +1,326 @@
+'use strict';
+/**
+ * mc_exterior.js - the Exterior page's light sequencer: Ambient config's Sequencer (cauliflowermossgrape/idrive7-apps,
+ * apps/ambient_config, from Exterior Lights by Paget96, MIT), wired for 230i.
+ *
+ * Ambient config's own files do the work, copied unchanged (see NOTICE):
+ *   lamps.js, strobe.js  the only modules that send anything: the body controller's own light functions
+ *                        (LEUCHTEN_FUNKTION, 22 D542 to find them, 2E D542 00 <light> <time> to flash one). The body
+ *                        controller lights a lamp for at most 150 ms and switches it off by itself, so nothing stays on
+ *                        if the app stops. 30 s at most a press, then a rest, and at most 2 minutes in any 10.
+ *   presets.js           the 16-beat grid's helpers and its effects
+ * 230i uses only the sequence: no high beam strobe, light show, flasher lever or Stealth.
+ *
+ * Made for the G42 230i, not the 3 Series: the page (mc_extview.js) draws a 230i coupe from above with the G42's own
+ * lamps (US tail lights: the turn signal in the red lamp), the six starting sequences use the G42's lights, and
+ * "Check my lights" flashes each of the body controller's 11 light functions once, parked, and keeps the ones this car
+ * takes: from then on the grid shows only those, and no other is ever sent. Before the check the grid shows the lights
+ * every G42 has (no fog lights).
+ *
+ * Nothing goes to the car until the driver switches it on here (setting extArm, off by default, a second press
+ * confirms). While off no diagnostic link is opened, not even a read. Once on, the body controller is looked for
+ * (reads only). A sequence then plays only while every check below holds, asked again before every flash:
+ *   switched on, nobody pressed Stop all, someone in the car, this page on the screen, and the car in P at a
+ *   standstill, read live from the car (the gear's own Park and the raw road speed 0, as the Home page's photo album
+ *   reads them; a reading older than 1.5 s counts as none). The ambient light's own writes wait while a sequence runs.
+ *
+ *   const x = exteriorLights(ctx, car, bg, changed, { shown: () => bool })
+ *   x.armed()  x.setArmed(on)  x.view()  x.play()  x.stop()  x.pick(i)  x.toggle(beat, light)  x.clear()  x.effect()
+ *   x.beatLen()   (a slot tapped or cleared is yours: named Mine 1 to 6, kept in the data folder)
+ *   drawExterior(cv, t, x, G)   the page
+ */
+const path = require('path');
+const fs = require('fs');
+const { SPEED, GEAR, parse } = require('./cluster_park_signals');
+const { Diag } = require('./kit/diag');
+const { Lamps } = require('./lamps');
+const Presets = require('./presets');   // the grid's helpers and effects (230i has its own starting sequences, below)
+const { drawExteriorPage } = require('./mc_extview');
+
+const PARK_FIELDS = ['DataPowerTrain2', 'statusGearboxDrive'];
+const FRESH_MS = 1500;              // a Park or speed reading counts this long
+const CHECK_MS = 250;               // how often the car is asked while the page shows
+const BEAT_MS = [200, 250, 300, 400, 500];
+const PRESETS_FILE = 'exterior_presets.json';
+const LIGHTS_FILE = 'exterior_lights.json';     // what Check my lights found: { at, took: [fn], refused: { fn: why } }
+const CHECK_FLASH = 15;             // a light's flash in the check: 150 ms (10 ms steps), as long as a beat's
+const CHECK_GAP_MS = 700;           // from one light to the next, so each can be seen
+// every light function the body controller has (strobe.js F), in the grid's order
+const ALL = [['high', 'High beam'], ['cornL', 'Cornering left'], ['cornR', 'Cornering right'], ['fog', 'Front fog'],
+    ['indL', 'Turn left'], ['indR', 'Turn right'], ['parkL', 'Parking left'], ['parkR', 'Parking right'],
+    ['brake', 'Brake'], ['reverse', 'Reverse'], ['rearFog', 'Rear fog']];
+// the lights every G42 has, until Check my lights has asked the car (the fog lights are left out: not every 230i has them)
+const G42 = ['high', 'cornL', 'cornR', 'indL', 'indR', 'parkL', 'parkR', 'brake', 'reverse'];
+const mk = (f) => Array.from({ length: 16 }, (_, i) => f(i));
+// the six starting sequences, on the G42's lights
+const G42_DEFAULTS = [
+    { name: '230i Welcome', beatMs: 250, beats: mk((i) => [['parkL', 'parkR'], ['cornL', 'cornR'], ['high'], ['brake'], ['reverse'], ['high', 'brake']][Math.min(5, Math.floor(i / 3))]) },
+    { name: 'Wig-wag', beatMs: 300, beats: mk((i) => (i % 2 ? ['cornR', 'indR'] : ['cornL', 'indL'])) },
+    { name: 'M Pulse', beatMs: 250, beats: mk((i) => (i % 4 === 0 ? ['high', 'brake'] : i % 4 === 2 ? ['parkL', 'parkR'] : [])) },
+    { name: 'Rear L', beatMs: 300, beats: mk((i) => (i % 2 ? ['reverse'] : ['brake'])) },
+    { name: 'Sweep', beatMs: 200, beats: mk((i) => [['indL'], ['parkL'], ['cornL'], ['high'], ['cornR'], ['parkR'], ['indR'], ['parkR'], ['cornR'], ['high'], ['cornL'], ['parkL']][i % 12]) },
+    { name: 'Hazard', beatMs: 400, beats: mk((i) => (i % 2 ? [] : ['indL', 'indR'])) },
+];
+
+/** The car in P at a standstill, read live: { ok, why }. Pure, for the tests: d is car.data(), r the readings. */
+function parkedNow(d, r, now) {
+    if (!d || d.demo !== false) return { ok: false, why: 'No live data from the car' };
+    if (!r || !r.speed || !r.park || now - r.speed.at > FRESH_MS || now - r.park.at > FRESH_MS) return { ok: false, why: 'Reading the gear and speed...' };
+    if (r.speed.value !== 0 || d.speed !== 0) return { ok: false, why: 'Only with the car standing still' };
+    if (r.park.value !== 'P' || (d.stage && d.stage !== 'P')) return { ok: false, why: 'Put the car in P first' };
+    return { ok: true, why: null };
+}
+
+/** A note of the lamps (lamps.js / strobe.js) in a line that fits the page. */
+function shortNote(note) {
+    const s = String(note || '');
+    if (!s) return null;
+    if (/refused the diagnostic session/.test(s)) return 'Sequence: the body controller said no';
+    if (/refused \(/.test(s)) return 'Sequence stopped: the car refused a light';
+    if (/rest/.test(s)) return 'Resting: ' + s.replace(/^.*?(the lights|rest)/, '$1').slice(0, 38);
+    return s.length > 48 ? s.slice(0, 47) + '.' : s;
+}
+
+function exteriorLights(ctx, car, bg, changed, opts) {
+    const { settings, log } = ctx;
+    const o = opts || {};
+    const now = o.now || Date.now;
+    const every = o.setInterval || setInterval;
+    const P = Presets;
+    const repaint = () => { if (changed) changed(); };
+    const armed = () => settings.get('extArm') === 'on';
+    let panicked = false, lamps = null, starting = null, finding = false, slot = 0, readings = { speed: null, park: null }, asking = false;
+
+    // ---- the six sequences, kept in the data folder ----
+    const file = ctx.dataDir ? path.join(ctx.dataDir, PRESETS_FILE) : null;
+    let kept = [];
+    try { kept = file ? JSON.parse(fs.readFileSync(file, 'utf8')) : []; } catch (e) { kept = []; }
+    const presets = G42_DEFAULTS.map((d, i) => P.clean(Array.isArray(kept) ? kept[i] : null, d));
+    const save = () => { if (file) P.save(file, presets); };
+    // the lights this car takes (Check my lights), kept in the data folder
+    const lightsFile = ctx.dataDir ? path.join(ctx.dataDir, LIGHTS_FILE) : null;
+    let learned = null;
+    try { learned = lightsFile ? JSON.parse(fs.readFileSync(lightsFile, 'utf8')) : null; } catch (e) { learned = null; }
+    if (!learned || !Array.isArray(learned.took)) learned = null;
+    const rows = () => ALL.filter((l) => (learned ? learned.took.indexOf(l[0]) >= 0 : G42.indexOf(l[0]) >= 0));
+    const usable = () => rows().map((l) => l[0]);
+    let checking = null;            // { at: index, name, took: [], refused: {} } while Check my lights runs
+    // a slot you changed by hand is yours: named "Mine" and its number (Effect names it after the effect again)
+    const mine = () => { presets[slot].name = 'Mine ' + (slot + 1); };
+
+    // ---- the car in P at a standstill: live readings, as the photo album takes them ----
+    function proxy(iface) {
+        const s = car.subs && car.subs[iface] && car.subs[iface].sub;
+        return s && s.available === true && s.proxy ? s.proxy : null;
+    }
+    function getter(iface, field) {
+        const p = proxy(iface);
+        try {
+            const cfg = ctx.signals.loadConfig(iface);
+            if (p && typeof p.getValue === 'function' && cfg.fields && cfg.fields[field] && cfg.fields[field].getter) return p;
+        } catch (e) { /* no getter for it */ }
+        return null;
+    }
+    function latest(fields) {
+        let best = null;
+        for (const field of fields) {
+            const e = car.parkEvidence && car.parkEvidence(field);
+            if (e && Number.isFinite(e.at) && e.at <= now() && now() - e.at <= FRESH_MS && (!best || e.at > best.at)) best = e;
+        }
+        return best;
+    }
+    async function read(iface, fields) {
+        for (const field of fields) {
+            const p = getter(iface, field);
+            if (!p) continue;
+            const t = now();
+            try {
+                const v = await p.getValue(field, 500);
+                if (now() - t <= 750 && p === proxy(iface)) return { field, value: parse(field, v), at: t };
+            } catch (e) { log.info('exterior: ' + field + ' getter: ' + String((e && e.message) || e).slice(0, 80)); }
+        }
+        return latest(fields);
+    }
+    async function check() {
+        if (asking) return;
+        asking = true;
+        try {
+            const r = await Promise.all([read(SPEED, ['statusCarSpeed2']), read(GEAR, PARK_FIELDS)]);
+            readings = { speed: r[0], park: r[1] };
+        } catch (e) { readings = { speed: null, park: null }; } finally { asking = false; }
+    }
+    // a reading that says otherwise ends it at once
+    if (car.onParkEvidence) {
+        const before = car._parkListener;
+        car.onParkEvidence((e) => {
+            if (typeof before === 'function') before(e);
+            if (e.field === 'statusCarSpeed2' && e.value !== 0) readings.speed = e;
+            if (PARK_FIELDS.indexOf(e.field) >= 0 && e.value !== 'P') readings.park = e;
+            if (lamps && lamps.running && gate('sequence')) lamps.stop();
+        });
+    }
+    const shown = () => !o.shown || o.shown() === true;
+    const ticker = every(() => {
+        if (armed() && (shown() || (lamps && lamps.running))) check().then(() => { if (lamps && lamps.running && gate('sequence')) lamps.stop(); repaint(); });
+    }, CHECK_MS);
+    if (ticker && ticker.unref) ticker.unref();
+
+    const parked = () => parkedNow(car.data(), readings, now());
+    /** Why a sequence may not play now (null: it may), asked before every flash. */
+    function gate() {
+        if (!armed()) return 'Switched off: nothing is sent to the car';
+        if (panicked) return 'Stop all is on';
+        if (bg && bg.away && bg.away()) return 'Nobody in the car';
+        if (!shown()) return 'Open the Exterior page to play';
+        const p = parked();
+        return p.ok ? null : p.why;
+    }
+
+    // ---- the lamps: made and looked for only once switched on ----
+    function start() {
+        if (starting) return starting;
+        starting = (async () => {
+            const diag = await new Diag(ctx.signals, log).init();
+            diag.quiet = true; diag.busyLog = false;
+            lamps = new Lamps({ diag, log, allowed: gate, driving: () => false,
+                // the ambient light's writes wait while a sequence runs (one request at a time on the link)
+                hold: (on) => { const e = bg && bg.engineOn && bg.engineOn(); return e && e.lights ? e.lights.hold('exterior', on) : Promise.resolve(); } });
+            lamps.on('change', repaint);
+            lamps.on('beat', repaint);
+            log.info('exterior: switched on in the app, looking for the body controller (reads only)');
+            await look();
+            return lamps;
+        })().catch((e) => { log.warn('exterior: ' + ((e && e.message) || e)); starting = null; repaint(); return null; });
+        return starting;
+    }
+    async function look() {
+        if (!lamps || finding || lamps.kind) return;
+        finding = true; repaint();
+        try { await lamps.find(); log.info('exterior: ' + (lamps.kind ? 'found ' + lamps.kindName : 'no lamp control found')); }
+        catch (e) { log.warn('exterior find: ' + ((e && e.message) || e)); }
+        finally { finding = false; repaint(); }
+    }
+    async function runCheck() {
+        if (lamps.running) return;
+        lamps.running = 'learn'; lamps._stop = false;
+        const t0 = now(), took = [], refused = {}, used = [];
+        checking = { at: 0, name: null, took, refused };
+        let end = null;
+        repaint();
+        try {
+            const r = await lamps._ask(lamps.fnAt, 0x10, [0x03]);
+            if (!r || r[0] !== 0x50) { end = 'Check: the body controller said no'; return; }
+            for (let i = 0; i < ALL.length; i++) {
+                const why = gate();
+                if (lamps._stop || why) { end = 'Check stopped' + (why ? ': ' + why : ''); break; }
+                const fn = ALL[i][0];
+                checking.at = i; checking.name = fn; repaint();
+                let res = await lamps._fn(fn, CHECK_FLASH);
+                if (res === 'no answer') res = await lamps._fn(fn, CHECK_FLASH);
+                if (res === true) { took.push(fn); used.push(fn); } else refused[fn] = res;
+                await lamps.sleep(CHECK_GAP_MS);
+            }
+        } finally {
+            for (const fn of used) await lamps._fn(fn, 0);
+            await lamps._ask(lamps.fnAt, 0x10, [0x01]);
+            lamps.running = null; checking = null;
+            lamps._rest(t0);
+            if (!end) {
+                learned = { at: new Date(now()).toISOString(), took, refused };
+                if (lightsFile) { try { fs.writeFileSync(lightsFile, JSON.stringify(learned)); } catch (e) { log.warn('exterior: ' + e); } }
+                end = 'Your car takes ' + took.length + ' of ' + ALL.length + ' lights';
+            }
+            log.info('exterior: ' + end + (Object.keys(refused).length ? ' (refused: ' + Object.keys(refused).map((k) => k + ' ' + refused[k]).join(', ') + ')' : ''));
+            lamps._say(end, /stopped|said no/.test(end) ? 'warn' : 'dim');
+        }
+    }
+    if (ctx.onPanic) ctx.onPanic((on) => { panicked = !!on; if (panicked && lamps) lamps.stop(); repaint(); });
+    if (armed()) start();
+
+    /** Why this car can't play a sequence (null: it can, or not known yet). */
+    function carWhy() {
+        if (!lamps || finding) return null;
+        if (!lamps.kind) return lamps.unverified || 'The body controller did not answer';
+        if (lamps.kind !== 'fn') return 'This car\'s body controller has no light functions';
+        if (lamps.only) return 'This body controller flashes the high beam only';
+        return null;
+    }
+
+    return {
+        armed,
+        get lamps() { return lamps; },
+        get panicked() { return panicked; },
+        parked,
+        gate,
+        /** On: after the page's confirm press. Off: a sequence stopped first, then nothing more is sent. */
+        async setArmed(on) {
+            if (on) { settings.set('extArm', 'on'); return start(); }
+            if (lamps && lamps.running) lamps.stop();
+            settings.set('extArm', 'off');
+            log.info('exterior: switched off in the app');
+            repaint();
+            return null;
+        },
+        lookAgain: () => look(),
+        play() {
+            if (!lamps || gate() || carWhy() || lamps.running) return Promise.resolve(null);
+            const p = presets[slot], ok = usable();
+            // only the lights this car takes (or every G42 has, before the check): no other is ever sent
+            const beats = p.beats.map((b) => b.filter((fn) => ok.indexOf(fn) >= 0));
+            if (!beats.some((b) => b.length)) return Promise.resolve(null);
+            return lamps.play(beats, { beatMs: p.beatMs, loops: 10 }).catch((e) => log.warn('exterior: ' + e)).then(repaint);
+        },
+        stop() { if (lamps) lamps.stop(); repaint(); },
+        /**
+         * Check my lights: each of the 11 light functions flashed once (150 ms, 0.7 s apart), with the same checks as a
+         * sequence before every flash; the ones the body controller takes are kept. Each used light is sent with time 0
+         * at the end and the session left, as a sequence ends. The page says first that the lights will flash.
+         */
+        checkLights() {
+            if (!lamps || gate() || carWhy() || lamps.running) return Promise.resolve(null);
+            return lamps._held(() => runCheck()).catch((e) => log.warn('exterior check: ' + e)).then(repaint);
+        },
+        pick(i) { if (!(lamps && lamps.running) && presets[i]) slot = i; repaint(); },
+        toggle(b, fn) { if (lamps && lamps.running) return; P.toggle(presets[slot], b, fn); mine(); save(); repaint(); },
+        /** An empty grid in this slot, named yours, to make your own sequence from nothing. */
+        clear() {
+            if (lamps && lamps.running) return;
+            presets[slot].beats = Array.from({ length: P.BEATS }, () => []);
+            mine(); save(); repaint();
+        },
+        effect() {
+            if (lamps && lamps.running) return;
+            const E = P.EFFECTS, p = presets[slot], k = E.findIndex((e) => e[1] === p.name);
+            P.fill(p, E[(k + 1) % E.length][0]);
+            const ok = usable();
+            p.beats = p.beats.map((b) => b.filter((fn) => ok.indexOf(fn) >= 0));
+            save(); repaint();
+        },
+        beatLen() {
+            if (lamps && lamps.running) return;
+            const p = presets[slot];
+            p.beatMs = BEAT_MS[(BEAT_MS.indexOf(p.beatMs) + 1) % BEAT_MS.length]; save(); repaint();
+        },
+        /** What the page shows. */
+        view() {
+            const p = presets[slot], playing = !!lamps && lamps.running === 'sequence';
+            const chk = checking ? { at: checking.at, name: checking.name, label: (ALL[checking.at] || [])[1], n: ALL.length } : null;
+            const beat = playing ? lamps.beat : Math.floor(now() / p.beatMs) % P.BEATS;
+            const state = !armed() ? 'off' : !lamps || finding ? 'finding' : carWhy() ? 'cannot' : 'ready';
+            return {
+                presets, slot, preset: p, playing, beat, rows: rows(), learned: !!learned, checking: chk,
+                lit: chk ? new Set(chk.name ? [chk.name] : []) : new Set(P.lit(p, beat === null || beat === undefined ? 0 : beat)),
+                tail: settings.get('extTail') === 'row' ? 'row' : 'us',
+                armed: armed(), state, carWhy: carWhy(), kindName: lamps && lamps.kindName,
+                blocked: playing || chk ? null : !armed() ? gate() : finding || !lamps ? 'Looking for the body controller...' : carWhy() || gate(),
+                note: chk ? 'Checking: ' + chk.label + ' (' + (chk.at + 1) + ' of ' + chk.n + ')' : shortNote(lamps && lamps.note), noteType: lamps && lamps.noteType,
+                effectName: (P.EFFECTS.find((e) => e[1] === p.name) || [])[1],
+            };
+        },
+    };
+}
+
+/** The Exterior page (mc_extview.js), drawn from x.view(), its presses going back to x. */
+function drawExterior(cv, t, x, G, draw) { return (draw || drawExteriorPage)(cv, t, x.view(), x, G); }
+
+module.exports = { exteriorLights, drawExterior, parkedNow, shortNote, FRESH_MS, PRESETS_FILE, LIGHTS_FILE, ALL, G42, G42_DEFAULTS };

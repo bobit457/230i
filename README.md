@@ -22,14 +22,22 @@ Head unit only. Nothing here draws on the instrument cluster or touches a safety
 - **Exhaust**: the exhaust flap Open, Closed, back to the car's own control, or following the driving mode
   (Sport open, Comfort and Adaptive the car's own, Eco Pro closed). Nothing reaches the car until you press
   **Let 230i move the exhaust flap** and then **Confirm**. See [Exhaust flap](#exhaust-flap).
+- **Exterior**: a light sequencer for the outside lights, made for the G42 230i: six sequences of 16 beats on the
+  G42's lights (tap a cell to switch a light in that beat; **Clear** starts your own from an empty grid, and a
+  sequence you change is named Mine 1 to 6, kept across starts), effects, and your 230i from above with its own lamps.
+  **Check my lights** flashes each of the body controller's 11 light functions once, parked, and keeps only the ones
+  your car takes. It plays only parked (in P, standing still), with the page open, 30 s at most a press. Nothing
+  reaches the car until you press **Let 230i flash the lights** and then **Confirm**. See [Exterior lights](#exterior-lights).
 
-Everything except the ambient light and the exhaust flap only reads the car.
+Everything except the ambient light, the exhaust flap and the outside lights only reads the car.
 
 | Home | Drive |
 |---|---|
 | ![Home](screenshots/home.png) | ![Drive](screenshots/drive-later.png) |
 | ![Lights](screenshots/lights.png) | ![Car](screenshots/car.png) |
 | ![Exhaust](screenshots/exhaust.png) | ![Exhaust, armed](screenshots/exhaust-armed.png) |
+| ![Exterior](screenshots/exterior.png) | ![Exterior, playing](screenshots/exterior-playing.png) |
+| ![Exterior, your own sequence](screenshots/exterior-own.png) | ![Exterior, checking the lights](screenshots/exterior-check.png) |
 
 ## Exhaust flap
 
@@ -52,6 +60,39 @@ tuning software** set to MHD, it uses MHD's own flap setting instead (`2F 02 00 
   "Accepted by the engine unit".
 
 An open flap is louder; noise rules differ by place.
+
+## Exterior lights
+
+The lamp control is Ambient config's (the Sequencer of [idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps)
+`apps/ambient_config`, from Exterior Lights by Paget96), its files unchanged: `lamps.js`, `strobe.js`, `presets.js`.
+230i uses only the sequence: no high beam strobe, light show, flasher lever or Stealth. The page is 230i's own
+(`mc_extview.js`, its grid adapted from Ambient config's `seqview.js`), made for the G42 and not the 3 Series:
+
+- **Your car's lights:** before the check, the grid has the lights every G42 has (high beam, cornering left / right,
+  turn left / right, parking left / right, brake, reverse; no fog lights). **Check my lights** (two presses, parked,
+  with the same checks as a sequence before every flash) flashes each of the 11 light functions once, 150 ms, 0.7 s
+  apart, with its name on the screen, and keeps the ones the body controller takes. From then on the grid shows only
+  those, and no other light is ever sent, even one in a saved sequence.
+- **The picture:** a G42 coupe from above: the light ring, high beam, cornering light and turn signal in each
+  headlight, the L-shaped tail lights with the reversing light in them. **Exterior page picture: rear turn signals**
+  (Settings): US, the turn signal in the red tail light (the default), or rest of world, amber.
+- **How it lights them:** the body controller's own light functions (`LEUCHTEN_FUNKTION`, body controller `0x40`):
+  `22 D542` finds them (a read), `2E D542 00 <light> <time>` lights one. The body controller switches each off by itself
+  after its time (150 ms at most), so nothing runs brighter than the car makes it and nothing stays on if the app
+  stops. At the end every light used is sent with time 0 and the session is left (`10 01`).
+- **Off by default:** until **Let 230i flash the lights** and **Confirm**, no diagnostic link is opened, not even a
+  read. **Switch off** stops a sequence or the check and sends nothing more.
+- **Parked only:** a sequence or the check runs only while the car is in P and standing still, read live from the car
+  (the gear's own Park and the raw road speed 0, as the Home page's photo album reads them; a reading older than 1.5 s
+  counts as none), someone is in the car, this page is on the screen and Stop all is off. Each is checked again before
+  every flash, and the car asked 4 times a second: out of P, rolling, another page or locking up stops it.
+- **Limits (Ambient config's):** 30 s at most a press, then a rest at least as long, and at most 2 minutes in any 10.
+  The ambient light's own writes wait meanwhile.
+- **The body controller:** this 230i's logs show body module `0F2680` (BDC_G05), one that Ambient config's light
+  functions are made for. It has not been run on a G42 yet. A BCP_SP21 body controller only flashes the high beam, and
+  the page says so.
+
+Flashing lights are only for use on private property; on a public road they are against the rules.
 
 ## Log (Settings > QR log)
 
@@ -111,9 +152,9 @@ in the car's app list.
 ## Frame cost
 
 - The app's own JavaScript takes under 0.06 ms a frame on every page, against 16.7 ms for 60 fps
-  (`tests/gpu-report.txt`).
-- Only the Drive page redraws every frame. Home, Lights, Modes, Car and Trips redraw when something changes
-  or you tap. The background image is drawn only while Home is on screen.
+  (`tests/gpu-report.txt`); the Exterior page's grid about 0.1 ms, measured in the test stand-ins.
+- Only the Drive page redraws every frame, and Exterior 10 times a second (its preview steps a beat). Home, Lights,
+  Modes, Car and Trips redraw when something changes or you tap. The background image is drawn only while Home is on screen.
 - In the kit's emulator (software rasteriser on a CPU), 360 Drive frames at 60 fps took 15.7 ms a frame on
   average. On the car the GPU renderer does that drawing.
 
@@ -124,19 +165,22 @@ git clone https://github.com/cauliflowermossgrape/idrive7-apps ../idrive7-apps
 node tests/test_model.js            # page maths and units
 node tests/test_screens.js          # every screen, the light switch and the Exhaust page
 node tests/test_exhaust.js          # the exhaust flap (Engine Config's own tests + the wiring)
+node tests/test_exterior.js         # the outside lights' sequencer (Ambient config's lamps against a stand-in body controller)
 node tests/test_static.js ../idrive7-apps   # Node 8 rules, kit unchanged from upstream
 ```
 
 ## Checked here and still needs the car
 
-Checked: the tests above pass (309, 3,873, 431 and 74 checks), and every page renders in the kit's own emulator
+Checked: the tests above pass (309, 51,608, 74, 15 and 506 checks), and every page renders in the kit's own emulator
 (`screenshots/`), placed in the iDrive 8 screen (2880 × 960, app area 0,76 2880 × 764).
 
-Still needs the car: the head unit's own build and install, the real GPU drawing, and the ambient light
-engine on a G42 (it is car-tested on the G20 family, which uses the same body module).
+Still needs the car: the head unit's own build and install, the real GPU drawing, and the outside lights' sequence
+on a G42 (Ambient config's light functions are made for the G20 family's body module, the one this car reports).
 
 ## Changes
 
+- **1.1.5:** an Exterior page: a light sequencer for the outside lights, made for the G42 (its lights, its picture,
+  Check my lights, your own sequences), on Ambient config's lamp control; off until switched on there, parked only.
 - **1.1.4:** the Home tiles show Bo's own pictures (the name is in each picture, the tile's line under it); the
   background is unchanged.
 - **1.1.3:** BMW's SDK can't build its vehicle data on this head unit (it isn't given to home-made apps), so the car's

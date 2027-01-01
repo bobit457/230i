@@ -73,7 +73,7 @@ ok(M.tyreState(230, 250).state === 'ok' && M.tyreState(220, 250).state === 'low'
 // ---- small things ----
 ok(M.commas(4500) === '4,500' && M.commas(999) === '999' && M.commas(1234567) === '1,234,567' && M.commas(-1200) === '-1,200' && M.commas(null) === '--', 'commas');
 ok(M.stale(undefined, 1000) && M.stale(0, 40000, 30000) && !M.stale(10000, 20000, 30000), 'stale');
-ok(M.TABS.length === 7 && M.P.home === 0 && M.P.light === 1 && M.P.trips === 5 && M.P.exhaust === 6 && M.TABS[6] === 'Exhaust', 'tabs');
+ok(M.TABS.length === 8 && M.P.home === 0 && M.P.light === 1 && M.P.trips === 5 && M.P.exhaust === 6 && M.TABS[6] === 'Exhaust' && M.P.exterior === 7 && M.TABS[7] === 'Exterior', 'tabs');
 
 // ---- units ----
 ok(near(U.speed(100, 'us'), 62.137, 0.001) && U.speed(100, 'metric') === 100 && U.speed(null, 'us') === null && U.speed(NaN, 'us') === null, 'speed');

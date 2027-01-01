@@ -14,8 +14,10 @@ const ROOT = path.join(__dirname, '..');
 const APP = path.join(ROOT, 'apps', 'm230i_cabin');
 const KIT = path.join(ROOT, 'kit', 'runtime');
 const UP = process.argv[2] || path.join(__dirname, '..', '..', 'idrive7-apps');
-const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exhaust.js', 'mc_stats.js', 'mc_sdkguard.js', 'mc_tiles.js'];
+const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exhaust.js', 'mc_stats.js', 'mc_sdkguard.js', 'mc_tiles.js', 'mc_exterior.js', 'mc_extview.js'];
 const REUSED = ['ambient.js', 'lights.js', 'lin.js', 'scenes.js', 'control.js', 'others.js'];
+// the outside lights' sequencer: Ambient config's own files (apps/ambient_config), unchanged
+const SEQ = ['strobe.js', 'lamps.js', 'presets.js'];
 // the exhaust flap: Engine Config's own files (apps/live_adjustments), unchanged
 const FLAP = ['controller.js', 'diaglink.js', 'adapters.js', 'real_adapters.js', 'mhd.js', 'one_unit.js', 'auto.js', 'rescan.js'];
 const read = (p) => fs.readFileSync(p, 'utf8');
@@ -152,6 +154,7 @@ ok(!fs.existsSync(path.join(ROOT, 'oap-sdk')) && !fs.existsSync(path.join(ROOT, 
 const sha = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
 REUSED.forEach((f) => ok(sha(path.join(APP, f)) === sha(path.join(UP, 'apps', 'ambient_config', f)), f + ' unchanged from Ambient config'));
 FLAP.forEach((f) => ok(sha(path.join(APP, f)) === sha(path.join(UP, 'apps', 'live_adjustments', f)), f + ' unchanged from Engine Config'));
+SEQ.forEach((f) => ok(sha(path.join(APP, f)) === sha(path.join(UP, 'apps', 'ambient_config', f)), f + ' unchanged from Ambient config (sequencer)'));
 const la = JSON.parse(read(path.join(UP, 'apps', 'live_adjustments', 'app.json')));
 ['arm', 'hold', 'openAtStart', 'closeLimit'].forEach((k) => { const a = spec.settings.find((x) => x.key === k), b = la.settings.find((x) => x.key === k);
     ok(!!a && a.default === b.default && JSON.stringify(a.options) === JSON.stringify(b.options), 'flap setting ' + k + ': Engine Config\'s choices and default'); });

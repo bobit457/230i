@@ -380,6 +380,89 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
         ok(bigWord(h) === 'Closed' && !hasText(h, /Accepted by the engine unit/), 'Exhaust: a read-back wins over the accepted command');
     }
 
+    // ===== 9. the Exterior page: the sequencer, off until confirmed here; Play only parked (P, 0, live) =====
+    {
+        const h = H.load();
+        await h.started;
+        const diag0 = h.calls.diag;
+        await h.tab(7);
+        await h.frame();
+        ok(h.values.extArm === 'off', 'Exterior: off by default');
+        ok(!h.calls.lamps && h.calls.diag === diag0, 'Exterior, off: no lamps made and no diagnostic link');
+        ok(hasText(h, /Switched off: nothing is sent to the car/), 'Exterior, off: says nothing is sent');
+        ok(h.last.buttons.some((b) => b.key === 'seq-play' && b.busy), 'Exterior, off: Play can\'t be pressed');
+        ok(!h.find('seq-play'), 'Exterior, off: no Play target');
+        ok(h.last.buttons.some((b) => b.key === 'ext-arm' && b.confirm && b.primary), 'Exterior: the switch-on button asks to confirm');
+        ok(!!h.find('seq-cellhigh-0') && !!h.find('seq-slot5'), 'Exterior, off: the grid and the six sequences can be edited (nothing goes out)');
+        ok(!h.find('seq-cellfog-0') && !h.find('seq-cellrearFog-0') && !!h.find('seq-cellreverse-0'), 'Exterior: before the check, the lights every G42 has (no fog lights)');
+        ok(hasText(h, /^Sequence: 230i Welcome/) && hasText(h, /^Your 230i$/), 'Exterior: the G42\'s own sequences and picture');
+        ok(hasText(h, /Check my lights flashes each outside light once/), 'Exterior: says the check flashes the lights');
+        layoutOk(h, 'Exterior (off)');
+        // the grid edits the sequence, saved in the data folder
+        const before = h.last.texts.length;
+        await h.press('seq-cellhigh-1');
+        await h.frame();
+        const fs = require('fs'), path = require('path');
+        const saved = JSON.parse(fs.readFileSync(path.join(h.ctx.dataDir, 'exterior_presets.json'), 'utf8'));
+        ok(Array.isArray(saved) && saved.length === 6 && saved[0].beats[1].indexOf('high') >= 0 !== (require(path.join(H.APP, 'mc_exterior.js')).G42_DEFAULTS[0].beats[1].indexOf('high') >= 0), 'Exterior: a tapped cell switches that light in that beat, saved');
+        ok(before > 0, 'Exterior: drawn');
+        ok(hasText(h, /^Sequence: Mine 1/), 'Exterior: a slot you changed is named yours');
+        // your own sequence from nothing: Clear asks, the second press empties the grid
+        await h.press('ext-clear');
+        let kept = JSON.parse(fs.readFileSync(path.join(h.ctx.dataDir, 'exterior_presets.json'), 'utf8'));
+        ok(kept[0].beats.some((b) => b.length), 'Exterior: a first Clear press only asks to confirm');
+        await h.frame();
+        ok(h.last.buttons.some((b) => b.key === 'ext-clear' && b.label === 'Confirm'), 'Exterior: Clear says Confirm');
+        await h.press('ext-clear');
+        await h.frame();
+        kept = JSON.parse(fs.readFileSync(path.join(h.ctx.dataDir, 'exterior_presets.json'), 'utf8'));
+        ok(kept[0].beats.every((b) => !b.length) && kept[0].name === 'Mine 1', 'Exterior: Clear empties this slot, named yours, saved');
+        ok(kept[1].beats.some((b) => b.length), 'Exterior: Clear leaves the other slots');
+        await h.press('seq-cellbrake-0'); await h.press('seq-cellbrake-4'); await h.press('seq-cellhigh-2');
+        kept = JSON.parse(fs.readFileSync(path.join(h.ctx.dataDir, 'exterior_presets.json'), 'utf8'));
+        ok(kept[0].beats[0].join() === 'brake' && kept[0].beats[4].join() === 'brake' && kept[0].beats[2].join() === 'high', 'Exterior: your own beats, tapped in, kept');
+        layoutOk(h, 'Exterior (your own)');
+        await h.press('seq-slot2');
+        await h.frame();
+        ok(hasText(h, /^Sequence: M Pulse/), 'Exterior: a sequence picked by its tab');
+        await h.press('seq-effect');
+        await h.frame();
+        ok(hasText(h, /^Sequence: Wig-Wag/), 'Exterior: Effect fills the slot');
+        // switched on: one press asks, the second confirms; then the body controller is looked for (reads only)
+        await h.press('ext-arm');
+        ok(h.values.extArm === 'off' && !h.calls.lamps, 'Exterior: a first press only asks to confirm');
+        await h.frame();
+        await h.press('ext-arm');
+        await h.settle(5);
+        await h.frame();
+        ok(h.values.extArm === 'on' && h.calls.lamps && h.calls.lamps.finds === 1 && h.calls.diag === diag0 + 1, 'Exterior: confirmed: one link, the body controller looked for once');
+        ok(h.calls.lamps.plays.length === 0, 'Exterior: switching on plays nothing');
+        // not parked (no live Park / speed reading): Play stays blocked and says why
+        ok(h.last.buttons.some((b) => b.key === 'seq-play' && b.busy) && !h.find('seq-play'), 'Exterior, on but not known parked: Play can\'t be pressed');
+        ok(hasText(h, /Reading the gear and speed|No live data|Put the car in P|standing still/), 'Exterior: says what it waits for');
+        ok(!!h.find('ext-disarm'), 'Exterior, on: a switch-off');
+        ok(h.last.buttons.some((b) => b.key === 'ext-check' && b.busy && b.confirm) && !h.find('ext-check'), 'Exterior, not parked: Check my lights can\'t be pressed, and asks to confirm');
+        layoutOk(h, 'Exterior (on, not parked)');
+        // the gate: every check, in order
+        const gate = h.calls.lamps.o.allowed;
+        ok(typeof gate === 'function' && !!gate('sequence'), 'Exterior: the lamps\' gate says no while not parked');
+        // switched off
+        await h.press('ext-disarm');
+        await h.frame();
+        ok(h.values.extArm === 'off' && /Switched off/.test(gate('sequence')), 'Exterior: switched off, the gate says so');
+        ok(h.last.buttons.some((b) => b.key === 'ext-arm'), 'Exterior: the switch-on button again');
+    }
+    {
+        // a body controller without the light functions: said, with Look again
+        const h = H.load({ settings: { extArm: 'on' }, lampKind: 'bdc' });
+        await h.started;
+        await h.settle(5);
+        await h.tab(7);
+        await h.frame();
+        ok(hasText(h, /no light functions/) && !!h.find('ext-look') && !!h.find('ext-disarm'), 'Exterior: a car that can\'t is said, with Look again and Switch off');
+        layoutOk(h, 'Exterior (cannot)');
+    }
+
     console.log((fails ? 'FAILED ' : 'ok ') + (checks - fails) + '/' + checks + ' checks (screens, the light switch)');
     process.exit(fails ? 1 : 0);      // (the light engine's retry timers would keep the test running)
 })().catch((e) => { console.log('FAIL crashed: ' + (e && e.stack || e)); process.exit(1); });

@@ -16,7 +16,9 @@ const EventEmitter = require('events');
 
 const APP = path.join(__dirname, '..', 'apps', 'm230i_cabin');
 const FONTS = path.join(__dirname, '..', 'kit', 'runtime', 'fonts');
-const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js'];
+const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exterior.js', 'mc_extview.js'];
+// Ambient config's sequence helpers: pure (no car), run for real so the Exterior page's grid is checked
+const REAL = ['presets.js'];
 
 // ---- fonts, as data: which characters each size has, and their advances ----
 const fontCache = {};
@@ -57,7 +59,7 @@ class Rec {
     textWidth(s, size, o) { return measure(s, size, (o && o.font) || 'label'); }
     target(x, y, w, h, run, key) { this.targets.push({ x, y, w, h, run, key: String(key) }); return this; }
 }
-['fillRect', 'gradientRect', 'roundRect', 'strokeRoundRect', 'card', 'rampRect', 'circle', 'arc', 'line', 'polyline', 'quad', 'fillUnder', 'blit', 'picture', 'image']
+['fillRect', 'gradientRect', 'roundRect', 'strokeRoundRect', 'card', 'rampRect', 'circle', 'arc', 'line', 'polyline', 'quad', 'fillUnder', 'blit', 'picture', 'image', 'fill']
     .forEach((m) => { Rec.prototype[m] = function () { this.ops++; if (this.draw) this.draw.push([m].concat(Array.prototype.slice.call(arguments))); return this; }; });
 // (the sketch: every draw kept in order, for tests/sketch.js)
 const recText = Rec.prototype.text;
@@ -206,7 +208,15 @@ function load(opts) {
         './mc_tiles': { pictures: () => (opts.noTiles ? {} : { lights: { id: 1 }, drive: { id: 2 }, modes: { id: 3 }, car: { id: 4 }, trips: { id: 5 } }) },
         './mc_carsays': { turnOf: () => null, doorsOf: () => [], DAY_NIGHT: { TAG: 1, NACHT: 2 } },
         // the cluster photo album: its own code, not run here (a stand-in that stays off)
-        './cluster_park_signals': { withParkEvidence: Car => Car },
+        './cluster_park_signals': { withParkEvidence: Car => Car, SPEED: 'de.bmw.infotainment.vehicle.Vehicle2', GEAR: 'de.bmw.infrastructure.VehicleInformation', parse: (f, v) => v },
+        // the outside lights: Ambient config's lamps (their own test is tests/test_exterior.js); here a stand-in that records
+        './lamps': { Lamps: class Lamps extends EventEmitter {
+            constructor(o) { super(); const x = calls.lamps = { made: 1, plays: [], stops: 0, finds: 0, o }; this.x = x; this.kind = null; this.kindName = null; this.running = null; this.note = null; this.beat = null; }
+            find() { this.x.finds++; this.kind = opts.lampKind === undefined ? 'fn' : opts.lampKind; this.kindName = 'body controller light functions'; return Promise.resolve(this.kind); }
+            play(seq, o) { this.x.plays.push({ seq, o }); this.running = 'sequence'; this.beat = 0; return Promise.resolve(); }
+            _held(fn) { this.x.checks = (this.x.checks || 0) + 1; return Promise.resolve(null); }
+            stop() { this.x.stops++; this.running = null; this.beat = null; }
+        } },
         './cluster_album_control': { createAlbumControl: () => ({ enabled: () => false, status: () => 'Off', toggle() {}, stop() {} }) },
         // the exhaust flap: its own test is tests/test_exhaust.js; here a stand-in that records what the page asks
         './mc_exhaust': { exhaust: (c, car, changed) => {
@@ -235,11 +245,12 @@ function load(opts) {
     Module._load = function (request, parent, isMain) {
         if (parent && parent.filename && path.dirname(parent.filename) === APP) {
             if (stubs[request]) return stubs[request];
-            if (request.indexOf('./') === 0 && MINE.indexOf(path.basename(request) + (request.endsWith('.js') ? '' : '.js')) < 0) throw new Error('unexpected require ' + request);
+            const base = path.basename(request) + (request.endsWith('.js') ? '' : '.js');
+            if (request.indexOf('./') === 0 && MINE.indexOf(base) < 0 && REAL.indexOf(base) < 0) throw new Error('unexpected require ' + request);
         }
         return origLoad.apply(this, arguments);
     };
-    MINE.forEach((f) => { delete require.cache[path.join(APP, f)]; });
+    MINE.concat(REAL).forEach((f) => { delete require.cache[path.join(APP, f)]; });
     try { require(path.join(APP, 'main.js')); } finally { Module._load = origLoad; }
 
     // ---- the kit's ctx ----
@@ -284,4 +295,4 @@ function load(opts) {
     return h;
 }
 
-module.exports = { load, measure, missing, pick, APP, MINE };
+module.exports = { load, measure, missing, pick, APP, MINE, REAL };

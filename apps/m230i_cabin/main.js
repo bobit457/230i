@@ -12,7 +12,11 @@
  *   Drive   engine speed, road speed, gear, oil and coolant, the warm-up and its rev guide, g forward and sideways
  *   Car     range and fuel, tyre pressures against the car's targets, the 12 V battery, the outside temperature
  *   Trips   this drive and the ones before it: distance, time, average and top speed, peak g, warm-up time
- * Only the ambient light is ever written to the car; every other page only reads.
+ *   Exhaust the exhaust flap (mc_exhaust.js), Disarmed until switched on there
+ *   Exterior Ambient config's light sequencer for the outside lights (mc_exterior.js): off until switched on there,
+ *           plays only parked (P, standing still) with this page on the screen, 30 s at most a press
+ * Only the ambient light, the exhaust flap and the outside lights' sequence are ever written to the car, each only after
+ * it is switched on in the app; every other page only reads.
  *
  * The light engine is Ambient config's (cauliflowermossgrape/idrive7-apps, MIT; see NOTICE), run from mc_bg.js.
  */
@@ -28,6 +32,7 @@ const M = require('./mc_model');
 const U = require('./mc_units');
 const { background } = require('./mc_bg');
 const { exhaust } = require('./mc_exhaust');
+const { exteriorLights, drawExterior } = require('./mc_exterior');
 const {createAlbumControl}=require('./cluster_album_control');
 const tiles = require('./mc_tiles');           // the Home tiles' pictures, read from their files when first drawn
 
@@ -73,6 +78,7 @@ const TPMS = 'de.bmw.infotainment.vehicle.TPMS';
 const TYRES = [['FL', 'Front left'], ['FR', 'Front right'], ['RL', 'Rear left'], ['RR', 'Rear right']];
 const CAR_DRAW_MS = 500;            // the Car and Trips pages: values that change slowly, drawn twice a second at most
 const MOVE_DRAW_MS = 250;           // a moving effect's preview on the Light page: four a second (the lights' writes share the thread)
+const EXT_DRAW_MS = 100;            // the Exterior page: its preview steps a beat every 200 ms at the quickest
 const POKED_MS = 5600;              // after a touch: every frame drawn this long (a pressed button lights, a confirm button's
                                     // Confirm shows and, after 5 s, goes again; the kit arms it without the app knowing)
 
@@ -92,6 +98,9 @@ mgu.run({
         const albumControl=createAlbumControl(ctx,car,()=>{dirty=true;});
         // the exhaust flap (mc_exhaust.js): nothing goes to the car until it is Armed on the Exhaust page
         const flap = exhaust(ctx, car, () => { dirty = true; });
+        // the outside lights' sequencer (mc_exterior.js): nothing goes to the car until it is switched on on its page
+        const onScreen = () => !ui || typeof ui.isVisible !== 'function' || (ui.isVisible('MAIN') === true && (typeof ui.hasFocus !== 'function' || ui.hasFocus('MAIN') === true));
+        const ext = exteriorLights(ctx, car, bg, () => { dirty = true; }, { shown: () => page === P.exterior && onScreen() });
         const eng = () => bg.engineOn();
         const on = () => bg.owner() && !!eng();
         const redraw = () => { dirty = true; if (bg.active) bg.active(); return render(); };
@@ -413,7 +422,10 @@ mgu.run({
             text(cv, 'Hold, open after every start and the Close limit are in Settings.', 832, 420, 18, t.dim);
         }
 
-        const PAGES = [drawHome, drawLight, drawModes, drawDrive, drawCar, drawTrips, drawExhaust];
+        // ---- the Exterior page: Ambient config's sequencer (mc_exterior.js), off until switched on here ----
+        const drawExt = (cv, t) => drawExterior(cv, t, ext, G);
+
+        const PAGES = [drawHome, drawLight, drawModes, drawDrive, drawCar, drawTrips, drawExhaust, drawExt];
         async function render() {
             const t = NEON, cv = ctx.canvas(W, H).clear(t.bg);
             if (page >= TABS.length) page = 0;
@@ -463,6 +475,7 @@ mgu.run({
             if (page === P.drive || now - pokedAt < POKED_MS) return render();
             if ((page === P.car || page === P.trips) && now - drawnAt >= CAR_DRAW_MS) return render();
             if (page === P.light && on() && S.moves(look()) && now - drawnAt >= MOVE_DRAW_MS) return render();
+            if (page === P.exterior && now - drawnAt >= EXT_DRAW_MS) return render();
             return dirty ? render() : null;
         };
         ctx.loop('MAIN', 8, tick);

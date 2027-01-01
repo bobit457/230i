@@ -5,8 +5,8 @@
  * (tests/test_model.js).
  */
 const W = 1600, H = 520;
-const TABS = ['Home', 'Light', 'Modes', 'Drive', 'Car', 'Trips', 'Exhaust'];
-const P = { home: 0, light: 1, modes: 2, drive: 3, car: 4, trips: 5, exhaust: 6 };
+const TABS = ['Home', 'Light', 'Modes', 'Drive', 'Car', 'Trips', 'Exhaust', 'Exterior'];
+const P = { home: 0, light: 1, modes: 2, drive: 3, car: 4, trips: 5, exhaust: 6, exterior: 7 };
 
 // the colours offered as swatches: BMW M's three, then the usual cabin colours (LED-friendly: fully saturated)
 const SWATCHES = [

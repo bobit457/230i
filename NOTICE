@@ -18,5 +18,14 @@ The exhaust flap, from Engine Config (apps/live_adjustments) of the same reposit
 Adapted: apps/m230i_cabin/mc_exhaust.js wires them as Engine Config's main.js does (without its tune, xDrive,
 steering-wheel and data-log parts). tests/test_exhaust.js carries Engine Config's own flap tests.
 
+The outside lights' lamp control, from Ambient config (apps/ambient_config) of the same repository and commit (its
+Sequencer, from Exterior Lights by Paget96), unchanged:
+  apps/m230i_cabin/{strobe.js, lamps.js, presets.js}.
+Adapted: apps/m230i_cabin/mc_exterior.js wires them as Ambient config's main.js does (the sequence only: without its
+strobe, light show, flasher lever and Stealth), with 230i's own switch, the Home page's live Park and speed checks,
+the G42's lights and starting sequences, and Check my lights; apps/m230i_cabin/mc_extview.js draws the page, its grid
+adapted from Ambient config's seqview.js, its G42 picture 230i's own. tests/test_exterior.js runs them against a
+stand-in body controller.
+
 The kit's fonts carry their own licences (kit/runtime/fonts/OFL-*.txt).
 No BMW SDK or firmware file is in this folder: the head unit takes them from its own firmware when it builds the app.
