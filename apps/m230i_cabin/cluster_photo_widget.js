@@ -7,6 +7,27 @@ const APP = 'm230i_photo_widget';
 const TARGET = 'm230iphoto';
 const ROOM = { x: 850, y: 235, w: 540, h: 380 };
 const INSTALLED_CLIENT = '/var/opt/cluster-render/current/cluster_render_client.js';
+const REGISTRATION = '/var/opt/m230i-photo-widget/current/cluster-render.d/m230iphoto';
+function installedFile(ext) {
+    try {
+        const f = fs.lstatSync(REGISTRATION + ext);
+        return 'regular=' + f.isFile() + ' uid=' + f.uid +
+            ' mode=' + (f.mode & 511).toString(8) + ' bytes=' + f.size;
+    } catch (e) { return String(e.code || 'unreadable').slice(0,32); }
+}
+function targetSummary(value) {
+    return typeof value === 'string' ? value.split(',').map(x => x.trim())
+        .filter(x => /^[a-z0-9]+:[0-9]+x[0-9]+$/.test(x)).slice(0,20).join(',') : '';
+}
+function ownDropInStatus(value) {
+    if (typeof value !== 'string') return 'status response unavailable';
+    const prefix = 'drop-in ';
+    const own = value.split('\n').find(x => x.indexOf(prefix) === 0 &&
+        (x.indexOf('loaded ' + REGISTRATION + '.conf') === prefix.length ||
+         x.indexOf('skipped ' + REGISTRATION + '.conf:') === prefix.length));
+    if (!own) return 'photo registration not listed in renderer status';
+    return own.slice(prefix.length).replace(REGISTRATION + '.conf','photo registration').slice(0,200);
+}
 
 function readPhoto(dir) {
     const meta = JSON.parse(fs.readFileSync(path.join(dir, 'photo.json'), 'utf8'));
@@ -50,11 +71,17 @@ function start(options) {
     if (!options.socket) throw new Error('Prototype requires an explicit test socket; no implicit vehicle connection');
     const cr = new ClusterRender(APP, options.socket);
     let ref = 0;
-    let closed = false;
+    let closed = false, diagnosticTimer = null;
+    const diagnostic = msg => {
+        if (typeof options.onDiagnostic === 'function') {
+            try { options.onDiagnostic(msg); } catch (_) {}
+        }
+    };
     function stop(reason) {
         if (closed) return;
         closed = true;
         clearTimer();
+        if (diagnosticTimer !== null) { clearTimeout(diagnosticTimer); diagnosticTimer = null; }
         if (ref) cr.drop(ref);
         ref = 0;
         cr.close();
@@ -63,11 +90,26 @@ function start(options) {
     cr.on('ready', () => {
         if (closed) return;
         if (!parked()) { stop('Park state lost'); return; }
-        const target = cr.targets.split(',').find(x => x === TARGET + ':2240x896');
+        const targets = targetSummary(cr.targets);
+        const target = targets.split(',').find(x => x === TARGET + ':2240x896');
         if (cr.backend !== 'id8' || !target) {
+            // Read-only diagnostic: no layer is created on any target.
             // Never fall back to map, panel, HUD, guide or another app's widget.
-            console.error('Refused: not an ID8 renderer with the dedicated m230iphoto target.');
-            stop('dedicated ID8 target missing');
+            diagnostic('renderer hello: backend=' + (cr.backend === 'id8' || cr.backend === 'id7' ? cr.backend : 'unknown') +
+                ' targets=' + (targets || 'none'));
+            diagnostic('photo config: ' + installedFile('.conf'));
+            diagnostic('photo preview: ' + installedFile('.png'));
+            const finish = () => stop('dedicated ID8 target missing');
+            if (typeof cr.status !== 'function') { diagnostic('renderer status unsupported'); finish(); return; }
+            cr.once('status', value => {
+                if (closed) return;
+                diagnostic(ownDropInStatus(value));
+                finish();
+            });
+            diagnosticTimer = setTimeout(() => {
+                if (!closed) { diagnostic('renderer status response timed out'); finish(); }
+            }, 600);
+            try { cr.status(); } catch (_) { diagnostic('renderer status request failed'); finish(); }
             return;
         }
         if (!ref) {
