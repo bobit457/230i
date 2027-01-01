@@ -33,17 +33,18 @@ async function run(kind){
     if(kind==='motion'){speed=1;callbacks[SPEED].statusCarSpeed2({speedVehicleCentreOfGravity:speed});}
     if(kind==='demo')car.demoActive=true;
     const c=createAlbumControl(ctx,car,()=>{},{
-        now:Date.now,
+        now:Date.now,sessionActive:()=>true,
         start:o=>{started++;assert.strictEqual(o.readStationaryState().stage,'P');
             o.onReady();return {stop:()=>{stopped++;o.onStopped();}};}
     });
-    c.toggle();await tick();await tick();
+    c.toggle(true);await tick();await tick();
     if(['expired','neutral','provider lost','motion','demo'].includes(kind)){
         assert.strictEqual(started,0);
         c.stop();
     }else{
         assert.strictEqual(started,1);
         assert(c.enabled());
+        visible=false; // the same raw-signal and freshness guards run while iDrive shows another app
         if(kind==='leaves Park')callbacks[GEAR].DataPowerTrain2({statusGearSelectionDrive:'D'});
         else if(kind==='unknown')callbacks[GEAR].DataPowerTrain2({statusGearSelectionDrive:'NP'});
         else if(kind==='speed rises')callbacks[SPEED].statusCarSpeed2({speedVehicleCentreOfGravity:1});

@@ -30,6 +30,8 @@ const { Others } = require('./others');
 const S = require('./scenes');
 const { turnOf, doorsOf, DAY_NIGHT } = require('./mc_carsays');
 const { stats } = require('./mc_stats');
+const Car = require('./cluster_park_signals').withParkEvidence(require('./kit/car'));
+const {createAlbumControl} = require('./cluster_album_control');
 
 // Ambient config's timings (main.js there)
 const READ_FAILS = 3;               // light reads that failed in a row: the body module's write is tried first from then
@@ -74,15 +76,37 @@ async function background(bg) {
     // ---- what the car says: whether someone is in it, day or night, turn signals, doors ----
     let carState, stateSeen = false, activeT = Date.now(), headUnitOff = false, night = null, turn = null, doors = [];
     const isAway = () => (carState !== undefined && carState <= 3) || (headUnitOff && !(carState >= 7));
+    // One session per app process, allocated only when the UI is opened.
+    // Do not write a persistent enable flag or start an album at autostart.
+    let screenSession = null, shuttingDown = false;
+    const albumSessionActive = () => !shuttingDown && !headUnitOff &&
+        !(carState !== undefined && (carState <= 3 || carState === 12));
+    const checkAlbumPower = () => {
+        if (screenSession && screenSession.albumControl.enabled() && !albumSessionActive())
+            screenSession.albumControl.stop('Off — vehicle switching off or away');
+    };
+    const getScreenSession = () => {
+        if (!screenSession) {
+            const car = new Car(bg, ['rpm', 'speed', 'temps', 'accel', 'gear', 'condition']);
+            const albumControl = createAlbumControl(bg, car, () => events.emit('change'),
+                {sessionActive: albumSessionActive});
+            screenSession = {car, albumControl};
+        }
+        return screenSession;
+    };
+    if (bg.app && typeof bg.app.on === 'function') bg.app.on('shutdown', () => {
+        shuttingDown = true;
+        checkAlbumPower();
+    });
     const awayNow = () => { if (eng) eng.control.away(isAway() || (!stateSeen && Date.now() - activeT > IDLE_MS)); };
     const active = () => { activeT = Date.now(); if (!stateSeen) awayNow(); };
-    watchPower(signals, log, (on) => { headUnitOff = !on; awayNow(); });
+    watchPower(signals, log, (on) => { headUnitOff = !on; checkAlbumPower(); awayNow(); });
     const sources = new Set();
     const onCondition = (field) => (v) => {
         const n = conditionFrom(v);
         if (n === undefined) return;
         if (!sources.has(field)) { sources.add(field); log.info('vehicle state: from ' + field + ' (' + n + ')'); }
-        stateSeen = true; carState = n; awayNow();
+        stateSeen = true; carState = n; checkAlbumPower(); awayNow();
     };
     watch('de.bmw.infrastructure.VehicleCondition', { VehicleCondition: onCondition('VehicleCondition'), vehicleConditionNoCrc: onCondition('vehicleConditionNoCrc') });
     watch('de.bmw.infotainment.vehicle.Vehicle', {
@@ -235,7 +259,7 @@ async function background(bg) {
 
     if (owner()) await startEngine().catch((e) => log.warn('lights: ' + msg(e)));
     return {
-        ambient, others, drives, live, engine, events, owner, setOwner, active,
+        ambient, others, drives, live, engine, events, owner, setOwner, active, getScreenSession,
         engineOn: () => eng,
         away: () => isAway(),
     };

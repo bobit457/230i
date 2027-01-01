@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const {start, ROOM} = require('./cluster_photo_widget');
-const COUNT=3;
+const COUNT=11; // original three plus eight credited Motorsport photos
 function frames(directory) {
     const dir=directory || __dirname;
     return {length:COUNT,frame(i) {

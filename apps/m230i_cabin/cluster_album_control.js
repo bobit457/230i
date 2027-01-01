@@ -11,10 +11,10 @@ function createAlbumControl(ctx,car,changed,opts) {
     let generation=0,enabled=false,worker=null,timer=null,panic=false;
     let sample=null,status='Off',deadline=0,rendererDeadline=0,rendererReady=false;
     const log=(msg)=>{if(ctx.log&&ctx.log.warn)ctx.log.warn('cluster album: '+msg);};
-    function foreground(){
-        return !panic&&ctx.ui&&typeof ctx.ui.isVisible==='function'&&
-            ctx.ui.isVisible('MAIN')===true&&
-            (typeof ctx.ui.hasFocus!=='function'||ctx.ui.hasFocus('MAIN')===true);
+    // The centre display is only an activation surface. Once explicitly enabled,
+    // the background session owns the renderer and the same strict Park watchdog.
+    function sessionActive(){
+        return !panic&&typeof opts.sessionActive==='function'&&opts.sessionActive()===true;
     }
     function proxy(iface){
         const s=car.subs&&car.subs[iface]&&car.subs[iface].sub;
@@ -57,7 +57,7 @@ function createAlbumControl(ctx,car,changed,opts) {
     }
     function state(){
         const d=car.data();
-        if(!enabled||!foreground()||!d||d.demo!==false||!proxy(SPEED)||!proxy(GEAR)||
+        if(!enabled||!sessionActive()||!d||d.demo!==false||!proxy(SPEED)||!proxy(GEAR)||
             d.speed!==0||(d.stage&&d.stage!=='P')||!sample)return null;
         const speed=latest(['statusCarSpeed2'],sample.speedAt);
         const stage=latest(GEAR_FIELDS,sample.stageAt);
@@ -76,7 +76,7 @@ function createAlbumControl(ctx,car,changed,opts) {
     async function poll(g){
         if(g!==generation||!enabled)return;
         const d=car.data();
-        if(!foreground()||!proxy(SPEED)||!proxy(GEAR)||!d||d.demo!==false){stop('Off — live Park or speed provider unavailable');return;}
+        if(!sessionActive()||!proxy(SPEED)||!proxy(GEAR)||!d||d.demo!==false){stop('Off — live Park or speed provider unavailable');return;}
         try{
             const values=await Promise.all([read(SPEED,['statusCarSpeed2']),read(GEAR,GEAR_FIELDS)]);
             if(g!==generation||!enabled)return;
@@ -110,14 +110,12 @@ function createAlbumControl(ctx,car,changed,opts) {
             if(g===generation&&enabled)schedule(g);
         }catch(e){log('state check: '+String(e.message||e).slice(0,150));if(g===generation)stop('Off — live state check failed');}
     }
-    function toggle(){
+    function toggle(userConfirmedVisible){
         if(enabled){stop();return;}
-        if(!foreground()){stop('Off — open Home while parked');return;}
+        if(userConfirmedVisible!==true||!sessionActive()){stop('Off — open Home while parked');return;}
         log('Park capability: '+GEAR_FIELDS.map(field=>field+' getter '+(getter(GEAR,field)?'available':'unavailable')).join('; '));
         enabled=true;deadline=now()+3000;status='Checking live Park data…';changed();poll(++generation);
     }
-    if(ctx.ui&&ctx.ui.onVisible)ctx.ui.onVisible((n,v)=>{if(n==='MAIN'&&!v&&enabled)stop();});
-    if(ctx.ui&&ctx.ui.onFocus)ctx.ui.onFocus((n,v)=>{if(n==='MAIN'&&!v&&enabled)stop();});
     if(ctx.onPanic)ctx.onPanic(on=>{panic=!!on;if(on&&enabled)stop();});
     if(car.onSample)car.onSample(d=>{if(enabled&&(!d||d.demo!==false||d.speed!==0||(d.stage&&d.stage!=='P')))stop('Off — no longer parked');},()=>{if(enabled)stop();});
     if(car.onParkEvidence)car.onParkEvidence(e=>{

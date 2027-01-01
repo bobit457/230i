@@ -183,11 +183,23 @@ function load(opts) {
     class Others extends EventEmitter { constructor() { super(); this.comfort = !!opts.comfort; } start() { return this; } }
     class Diag { constructor() { calls.diag++; } init() { return Promise.resolve(this); } }
     let power = null;
+    const album = opts.albumTest ? {speed:0,stage:'P',demo:false,visible:true,focus:true,starts:0,stops:0,cars:0} : null;
+    const SPEED='de.bmw.infotainment.vehicle.Vehicle2', GEAR='de.bmw.infrastructure.VehicleInformation';
+    const realAlbum = album ? require(path.join(APP, 'cluster_album_control.js')).createAlbumControl : null;
     const stubs = {
         './kit/mgu': { run: (impl) => { stubs._impl = impl; } },
         './kit/gauges': makeG(calls),
         './kit/canvas': { withAlpha: (c, a) => String(c).slice(0, 7) + ('0' + Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16)).slice(-2) },
-        './kit/car': function Car() { return { data: () => Object.assign({ rpm: null, speed: null, gLong: null, gLat: null, coolant: null, oil: null, gear: null, demo: false }, opts.car || {}) }; },
+        './kit/car': function Car() {
+            if (!album) return { data: () => Object.assign({ rpm: null, speed: null, gLong: null, gLat: null, coolant: null, oil: null, gear: null, demo: false }, opts.car || {}) };
+            album.cars++;
+            const car={data:()=>({speed:album.speed,stage:album.stage,demo:album.demo}),
+                onSample:(fn,reset)=>{album.sample=fn;album.reset=reset;}, subs:{}};
+            car.subs[SPEED]={sub:{available:true,proxy:{getValue:async()=>({speedVehicleCentreOfGravity:album.speed})}}};
+            car.subs[GEAR]={sub:{available:true,proxy:{getValue:async()=>({statusActualStageDrive:album.stage})}}};
+            album.car=car;
+            return car;
+        },
         './kit/diag': { Diag },
         './kit/condition': { watchPower: (s, l, fn) => { power = fn; return Promise.resolve(null); }, conditionOf: (x) => (typeof x === 'number' ? x : undefined) },
         './kit/drivelog': { DriveLog: function DriveLog() { return { drives: () => opts.drives || [], rpm() {}, value() {}, sample() {}, reset() { calls.drivesReset = (calls.drivesReset || 0) + 1; } }; } },
@@ -217,7 +229,11 @@ function load(opts) {
             _held(fn) { this.x.checks = (this.x.checks || 0) + 1; return Promise.resolve(null); }
             stop() { this.x.stops++; this.running = null; this.beat = null; }
         } },
-        './cluster_album_control': { createAlbumControl: () => ({ enabled: () => false, status: () => 'Off', toggle() {}, stop() {} }) },
+        './cluster_album_control': { createAlbumControl: album ?
+            (ctx,car,changed,o) => realAlbum(ctx,car,changed,Object.assign({},o,{start:worker=>{
+                album.starts++;album.worker=worker;worker.onReady();
+                return {stop:()=>{album.stops++;worker.onStopped();}};
+            }})) : () => ({ enabled: () => false, status: () => 'Off', toggle() {}, stop() {} }) },
         // the exhaust flap: its own test is tests/test_exhaust.js; here a stand-in that records what the page asks
         './mc_exhaust': { exhaust: (c, car, changed) => {
             const f = calls.flap = { presses: [], arms: [], armed: !!opts.flapArmed, selected: 'OEM' };
@@ -257,8 +273,10 @@ function load(opts) {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcabin-'));
     const canvas = new Rec(1600, 520);
     if (opts.sketch) { canvas.sketch = true; canvas.draw = []; }
-    const h = { calls, settings, values, canvas, last: null, loops: [] };
+    const h = { calls, settings, values, canvas, last: null, loops: [], album };
+    const panicFns=[],visFns=[],focusFns=[];
     const signals = {
+        loadConfig: i=>({fields:i===SPEED?{statusCarSpeed2:{getter:1}}:{statusGearboxDrive:{getter:1}}}),
         watch(iface, inst, handlers, lg, o) {
             calls.watches.push(iface);
             (h.handlers = h.handlers || {})[iface] = handlers;
@@ -266,20 +284,24 @@ function load(opts) {
         },
     };
     const ctx = {
-        app: {}, settings, log, spec, dataDir, signals,
-        ui: { image: (name, cv) => { calls.images++; if (cv.draw) h.drawn = cv.draw.slice(); h.last = { texts: cv.texts.slice(), targets: cv.targets.slice(), buttons: cv.buttons.slice(), panels: cv.panels.slice(), ops: cv.ops, tabs: cv.tabs }; return Promise.resolve(); } },
+        app: new EventEmitter(), settings, log, spec, dataDir, signals,
+        ui: { isVisible:()=>album?album.visible:true, hasFocus:()=>album?album.focus:true, onVisible:fn=>visFns.push(fn), onFocus:fn=>focusFns.push(fn), image: (name, cv) => { calls.images++; if (cv.draw) h.drawn = cv.draw.slice(); h.last = { texts: cv.texts.slice(), targets: cv.targets.slice(), buttons: cv.buttons.slice(), panels: cv.panels.slice(), ops: cv.ops, tabs: cv.tabs }; return Promise.resolve(); } },
         theme: () => THEME,
         canvas: () => canvas,
         loop: (name, fps, fn) => { h.loops.push(fn); return { stop() {} }; },
         onTouch: (fn) => { h.onTouch = fn; },
         onTab: (fn) => { h.onTab = fn; },
-        onPanic: (fn) => { h.panic = fn; },
+        onPanic: (fn) => { panicFns.push(fn); },
         settingsRow: (row) => { (h.rows = h.rows || []).push(row); },
         openSettings: () => { calls.openSettings = (calls.openSettings || 0) + 1; return true; },
     };
     h.ctx = ctx;
     h.power = (on) => power && power(on);
-    h.started = Promise.resolve(stubs._impl.background(ctx)).then((bgd) => { ctx.background = bgd; h.bg = bgd; return stubs._impl.start(ctx); });
+    h.panic = on=>panicFns.forEach(fn=>fn(on));
+    h.visible = on=>{if(album)album.visible=on;visFns.forEach(fn=>fn('MAIN',on));};
+    h.focus = on=>{if(album)album.focus=on;focusFns.forEach(fn=>fn('MAIN',on));};
+    h.headlessStarted = opts.headless ? Promise.resolve(stubs._impl.background(ctx)).then(bgd=>{ctx.background=bgd;h.bg=bgd;return bgd;}) : null;
+    h.started = h.headlessStarted || Promise.resolve(stubs._impl.background(ctx)).then((bgd) => { ctx.background = bgd; h.bg = bgd; return stubs._impl.start(ctx); });
     const tickAll = () => Promise.resolve(h.loops[0] ? h.loops[0]() : null);
     h.frame = () => tickAll().then(() => new Promise((r) => setImmediate(r)));
     h.tab = (i) => Promise.resolve(h.onTab(i)).then(() => new Promise((r) => setImmediate(r)));
