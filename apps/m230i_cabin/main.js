@@ -19,7 +19,7 @@
 const mgu = require('./kit/mgu');
 const G = require('./kit/gauges');
 const { withAlpha } = require('./kit/canvas');
-const Car = require('./kit/car');
+const Car = require('./cluster_park_signals').withParkEvidence(require('./kit/car'));
 const S = require('./scenes');
 const M = require('./mc_model');
 const U = require('./mc_units');
