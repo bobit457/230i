@@ -29,6 +29,7 @@ const U = require('./mc_units');
 const { background } = require('./mc_bg');
 const { exhaust } = require('./mc_exhaust');
 const {createAlbumControl}=require('./cluster_album_control');
+const tiles = require('./mc_tiles');           // the Home tiles' pictures, read from their files when first drawn
 
 const { W, H, TABS, P, RING, SLIDER } = M;
 const M_STRIPE = ['#1eaaff', '#0046ff', '#ff0018'];   // M light blue, M blue, M red
@@ -83,6 +84,9 @@ mgu.run({
         const car = new Car(ctx, ['rpm', 'speed', 'temps', 'accel', 'gear', 'condition']);
         let wall = null;
         try { wall = require('./wallpaper').picture(); } catch (e) { wall = null; log.warn('wallpaper: ' + ((e && e.message) || e)); }
+        // the tiles' pictures (mc_tiles.js); a tile without one keeps its drawn glyph
+        let tilePics = {};
+        try { tilePics = tiles.pictures(); } catch (e) { tilePics = {}; log.warn('tiles: ' + ((e && e.message) || e)); }
         const units = () => settings.get('units');
         let page = P.home, part = 'all', dirty = true, drawnAt = 0, pokedAt = 0;
         const albumControl=createAlbumControl(ctx,car,()=>{dirty=true;});
@@ -339,21 +343,31 @@ mgu.run({
             G.button(cv,t,910,54,620,50,albumControl.enabled()?'Cluster Photo Album: On':'Cluster Photo Album: Off',()=>{albumControl.toggle();return redraw();},{key:'cluster-photo-toggle',confirm:!albumControl.enabled()});
             text(cv,albumControl.status(),1220,134,17,t.dim,{align:'center'});
             const tiles = [
-                { label: 'Lights', page: P.light, sub: 'Ambient colour', glyph: 'bulb' },
-                { label: 'Drive', page: P.drive, sub: 'Revs \u00b7 boost \u00b7 g', glyph: 'gauge' },
-                { label: 'Modes', page: P.modes, sub: 'Colour by mode', glyph: 'modes' },
-                { label: 'Car', page: P.car, sub: 'Range \u00b7 tyres', glyph: 'car' },
-                { label: 'Trips', page: P.trips, sub: '0-60 \u00b7 drive log', glyph: 'stop' },
+                { label: 'Lights', page: P.light, sub: 'Ambient colour', glyph: 'bulb', pic: 'lights' },
+                { label: 'Drive', page: P.drive, sub: 'Revs \u00b7 boost \u00b7 g', glyph: 'gauge', pic: 'drive' },
+                { label: 'Modes', page: P.modes, sub: 'Colour by mode', glyph: 'modes', pic: 'modes' },
+                { label: 'Car', page: P.car, sub: 'Range \u00b7 tyres', glyph: 'car', pic: 'car' },
+                { label: 'Trips', page: P.trips, sub: '0-60 \u00b7 drive log', glyph: 'stop', pic: 'trips' },
             ];
-            const n = tiles.length, margin = 36, gutter = 22, tw = Math.floor((W - 2 * margin - (n - 1) * gutter) / n), ty = 168, th = 300;
+            // each tile is its picture (the name is in the art) with its line under it; without a picture, the old tile
+            const n = tiles.length, margin = 36, gutter = 22, tw = Math.floor((W - 2 * margin - (n - 1) * gutter) / n), ty = 160, side = Math.min(tw - 14, 276), th = side + 40, r = Math.round(side * 0.12);
             tiles.forEach((tile, i) => {
-                const x = margin + i * (tw + gutter), cx = x + tw / 2;
-                cv.roundRect(x, ty, tw, th, 22, withAlpha('#060b16', 0.72));
-                cv.strokeRoundRect(x, ty, tw, th, 22, 1.5, withAlpha('#2f9bff', 0.45));
-                cv.rampRect(x, ty, tw, 10, 5, NEON_GRAD, x, tw);
-                homeGlyph(cv, tile.glyph, cx, ty + 104, 96, t.text, t.crit);
-                text(cv, tile.label, cx, ty + th - 74, 34, t.text, { align: 'center', font: 'bold' });
-                text(cv, tile.sub, cx, ty + th - 38, 18, t.dim, { align: 'center' });
+                const x = margin + i * (tw + gutter), cx = x + tw / 2, pic = tilePics[tile.pic];
+                if (pic) {
+                    const px = cx - side / 2;
+                    cv.roundRect(px - 2, ty - 2, side + 4, side + 4, r + 2, withAlpha('#2f9bff', 0.35));      // a thin blue edge
+                    cv.picture(pic, px, ty, side, side, 0);                                      // corners rounded in the file
+                    const sw = cv.textWidth(tile.sub, 18) + 28;                                                    // its line, on a dark pill
+                    cv.roundRect(cx - sw / 2, ty + side + 8, sw, 30, 15, withAlpha('#060b16', 0.8));
+                    text(cv, tile.sub, cx, ty + side + 29, 18, t.text, { align: 'center' });
+                } else {
+                    cv.roundRect(x, ty, tw, th, 22, withAlpha('#060b16', 0.72));
+                    cv.strokeRoundRect(x, ty, tw, th, 22, 1.5, withAlpha('#2f9bff', 0.45));
+                    cv.rampRect(x, ty, tw, 10, 5, NEON_GRAD, x, tw);
+                    homeGlyph(cv, tile.glyph, cx, ty + 104, 96, t.text, t.crit);
+                    text(cv, tile.label, cx, ty + th - 74, 34, t.text, { align: 'center', font: 'bold' });
+                    text(cv, tile.sub, cx, ty + th - 38, 18, t.dim, { align: 'center' });
+                }
                 const pidx = tile.page;
                 target(cv, x, ty, tw, th, () => { if(albumControl.enabled())albumControl.stop(); page = pidx; watchTyres(page === P.car); }, 'home-' + tile.label, 22);
             });

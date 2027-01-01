@@ -10,7 +10,7 @@ Head unit only. Nothing here draws on the instrument cluster or touches a safety
 
 ## Pages
 
-- **Home**: the M logo background, the 230i title and a tile for each page (the tab bar still works too).
+- **Home**: the M logo background, the 230i title and a picture tile for each page (the tab bar still works too).
 - **Lights**: ambient light in any colour, upper and lower lights, brightness, effects (solid, breathe,
   rainbow, fade, wave) and an M split. Nothing reaches the lights until you press
   **Let 230i change the lights** and then **Confirm**.
@@ -91,6 +91,18 @@ python3 -I tools/make-wallpaper-data.py /tmp/wallpaper.png apps/m230i_cabin/wall
 
 The source image is `assets/m-logo-background.jpeg`; `assets/wallpaper-preview.png` shows the crop.
 
+## Change the Home tile pictures
+
+Put five square pictures named `lights`, `drive`, `modes`, `car` and `trips` (`.jpg`, `.jpeg` or `.png`) in a folder, then:
+
+```sh
+python3 -I tools/make-home-tiles.py <folder>
+```
+
+It keeps the middle 90 % of each picture and writes `apps/m230i_cabin/home-tile-<name>.pics` (448 × 448, corners
+rounded) and the 1024 px source in `assets/home-tiles/`. The app reads a tile's file only when the screen needs it.
+A tile without its file shows the drawn icon instead.
+
 ## App photo
 
 `apps/m230i_cabin/icon.png` (140 × 140, under 128 KiB) is the app's photo in the MGU Store list and its icon
@@ -117,7 +129,7 @@ node tests/test_static.js ../idrive7-apps   # Node 8 rules, kit unchanged from u
 
 ## Checked here and still needs the car
 
-Checked: the tests above pass (309, 3,825, 431 and 74 checks), and every page renders in the kit's own emulator
+Checked: the tests above pass (309, 3,873, 431 and 74 checks), and every page renders in the kit's own emulator
 (`screenshots/`), placed in the iDrive 8 screen (2880 × 960, app area 0,76 2880 × 764).
 
 Still needs the car: the head unit's own build and install, the real GPU drawing, and the ambient light
@@ -125,6 +137,8 @@ engine on a G42 (it is car-tested on the G20 family, which uses the same body mo
 
 ## Changes
 
+- **1.1.4:** the Home tiles show Bo's own pictures (the name is in each picture, the tile's line under it); the
+  background is unchanged.
 - **1.1.3:** BMW's SDK can't build its vehicle data on this head unit (it isn't given to home-made apps), so the car's
   units failed at the start with an unhandled rejection, and pwfStatus at shutdown. The app now catches both and writes
   one line instead; it keeps its own Units setting. Adding the units field in 1.1.1 only moved the error.

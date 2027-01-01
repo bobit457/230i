@@ -1,4 +1,6 @@
 'use strict';
+const path = require('path');
+const fs = require('fs');
 // 230i's screens and its light switch, run against stand-ins (tests/harness.js): nothing reaches the lights until
 // the driver confirms; each page draws in each state, inside the screen, with glyphs the fonts have; a frame's own
 // JavaScript stays far under the 16.7 ms a 60 fps frame has.
@@ -282,6 +284,26 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
         await h.press('home-Drive');
         await h.frame();
         ok(!!h.calls.radial, 'Home: the Drive tile opens the Drive page');
+    }
+    // the tiles' pictures (mc_tiles.js): each file there and whole; the tile's line under it; the old tile without one
+    {
+        const zlib = require('zlib');
+        ['lights', 'drive', 'modes', 'car', 'trips'].forEach((n) => {
+            const f = path.join(H.APP, 'home-tile-' + n + '.pics');
+            const b = fs.existsSync(f) ? zlib.inflateSync(fs.readFileSync(f)) : null;
+            ok(!!b && b.length === 448 * 448 * 4, 'Home: home-tile-' + n + '.pics is 448 x 448 RGBA');
+            ok(!!b && b[3] === 0 && b[(224 * 448 + 224) * 4 + 3] === 255, 'Home: ' + n + '\'s picture has see-through corners and is solid inside');
+        });
+        const h = H.load();
+        await h.started;
+        await h.frame();
+        const tileName = (x) => x.last.texts.some((t) => t.s === 'Lights' && t.size === 34);
+        ok(hasText(h, /^Ambient colour$/) && !tileName(h), 'Home: with pictures, each tile shows its line and no second name');
+        const g = H.load({ noTiles: true });
+        await g.started;
+        await g.frame();
+        ok(tileName(g) && hasText(g, /^Ambient colour$/), 'Home: without pictures, the drawn tiles come back');
+        layoutOk(g, 'Home (no pictures)');
     }
 
     // ===== 8. the Exhaust page: Disarmed until confirmed here, then Open / Close / Car's own / Drive mode =====

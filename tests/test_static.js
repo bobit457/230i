@@ -14,7 +14,7 @@ const ROOT = path.join(__dirname, '..');
 const APP = path.join(ROOT, 'apps', 'm230i_cabin');
 const KIT = path.join(ROOT, 'kit', 'runtime');
 const UP = process.argv[2] || path.join(__dirname, '..', '..', 'idrive7-apps');
-const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exhaust.js', 'mc_stats.js', 'mc_sdkguard.js'];
+const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exhaust.js', 'mc_stats.js', 'mc_sdkguard.js', 'mc_tiles.js'];
 const REUSED = ['ambient.js', 'lights.js', 'lin.js', 'scenes.js', 'control.js', 'others.js'];
 // the exhaust flap: Engine Config's own files (apps/live_adjustments), unchanged
 const FLAP = ['controller.js', 'diaglink.js', 'adapters.js', 'real_adapters.js', 'mhd.js', 'one_unit.js', 'auto.js', 'rescan.js'];
@@ -165,7 +165,7 @@ ok(same === kitFiles.length && same > 50, 'every kit file unchanged from upstrea
 const png = fs.readFileSync(path.join(APP, 'icon.png'));
 ok(png.slice(1, 4).toString() === 'PNG' && png.readUInt32BE(16) === 140 && png.readUInt32BE(20) === 140 && png.length <= 128 * 1024, 'icon.png 140 x 140, under 128 KiB');
 // only .js, the manifest, the icon and the licence in the app folder (the build packs folders and other files too)
-fs.readdirSync(APP).forEach((n) => ok(/\.js$/.test(n) || /^cluster-photo-\d+\.pics$/.test(n) || ['app.json', 'icon.png', 'LICENSE', 'NOTICE'].indexOf(n) >= 0, 'nothing stray in the app folder: ' + n));
+fs.readdirSync(APP).forEach((n) => ok(/\.js$/.test(n) || /^cluster-photo-\d+\.pics$/.test(n) || /^home-tile-[a-z]+\.pics$/.test(n) || ['app.json', 'icon.png', 'LICENSE', 'NOTICE'].indexOf(n) >= 0, 'nothing stray in the app folder: ' + n));
 ok(!fs.readdirSync(APP).some((n) => n === 'app.js'), 'no app.js of its own (main.js becomes it)');
 
 console.log((fails ? 'FAILED ' : 'ok ') + (checks - fails) + '/' + checks + ' checks (static)');

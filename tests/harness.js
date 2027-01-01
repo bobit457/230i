@@ -202,6 +202,8 @@ function load(opts) {
         // BMW's SDK guard: its own test is in tests/test_model.js
         './mc_sdkguard': { guard: (lg) => { calls.guard = (calls.guard || 0) + 1; calls.guardLog = lg; return { units: 0, unsubscribe: 0 }; } },
         './mc_stats': { stats: () => { calls.stats = (calls.stats || 0) + 1; return () => {}; } },
+        // the Home tiles' pictures: their files are checked in tests/test_static.js; here stand-in pictures (opts.noTiles: none)
+        './mc_tiles': { pictures: () => (opts.noTiles ? {} : { lights: { id: 1 }, drive: { id: 2 }, modes: { id: 3 }, car: { id: 4 }, trips: { id: 5 } }) },
         './mc_carsays': { turnOf: () => null, doorsOf: () => [], DAY_NIGHT: { TAG: 1, NACHT: 2 } },
         // the cluster photo album: its own code, not run here (a stand-in that stays off)
         './cluster_park_signals': { withParkEvidence: Car => Car },
