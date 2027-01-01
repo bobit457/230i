@@ -95,7 +95,7 @@ function createAlbumControl(ctx,car,changed,opts) {
                 log('verified raw zero speed and Park from '+gear.field);
                 status='Connecting to cluster renderer…';rendererReady=false;rendererDeadline=now()+5000;
                 let next;
-                try{next=start({socket:SOCKET,readStationaryState:state,onReady:()=>{
+                try{next=start({socket:SOCKET,readStationaryState:state,onDiagnostic:log,onReady:()=>{
                     if(g===generation&&enabled){rendererReady=true;status='On — select 230i Photo Album in cluster';changed();}
                 },onStopped:reason=>{
                     if(g===generation)stop('Off — '+(reason||'renderer or Park state lost'));
