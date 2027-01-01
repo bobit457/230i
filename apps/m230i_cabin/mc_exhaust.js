@@ -24,6 +24,16 @@ const RPM_STALE_MS = 5000;          // the Close rpm guard's engine speed counts
  * exhaust(ctx, car, changed): the flap for the page. car is the kit's Car (rpm and condition read);
  * changed() asks for a repaint. opts.setInterval for the tests.
  */
+/**
+ * The flap's state for the page from the controller's: { flap: 'OPEN'|'CLOSED'|'OEM'|null, by: 'read'|'accepted'|'refused'|'none' }.
+ * read: the car read it back; accepted: the engine unit accepted that mode (not read back); refused: it did not take it.
+ */
+function flapNow(st) {
+    if (['OPEN', 'CLOSED', 'OEM'].indexOf(st.confirmed) >= 0) return { flap: st.confirmed, by: 'read' };
+    if (st.accepted === true && ['OPEN', 'CLOSED', 'OEM'].indexOf(st.requested) >= 0) return { flap: st.requested, by: 'accepted' };
+    return { flap: null, by: st.accepted === false ? 'refused' : 'none' };
+}
+
 function exhaust(ctx, car, changed, opts) {
     const { settings, log } = ctx;
     const o = opts || {};
@@ -47,7 +57,18 @@ function exhaust(ctx, car, changed, opts) {
     controller.repick = async () => { const state = await repick(); await auto.dmeRead(state.confirmed); return state; };
     // Stop all (kit/panic.js) from any app: the flap handed back to the car, and nothing else goes out until it ends
     const setMode = controller.setMode.bind(controller);
-    controller.setMode = (mode) => (panicked && mode !== 'OEM' ? Promise.resolve(controller.state) : setMode(mode));
+    controller.setMode = (mode) => (panicked && mode !== 'OEM' ? Promise.resolve(controller.state) : setMode(mode).then((s) => { said(); return s; }));
+    // the flap as the page shows it: read back from the car when it answers, else the mode the engine unit accepted
+    // (a G42's DME takes the command but its read-back, 22 62FD / 22 64FD, never says where the flap is)
+    // (the controller's own "mode ... confirmed=" line is written before its read-back: this one says what came of it)
+    let lastSaid = null;
+    function said() {
+        if (!controller.real) return;
+        const f = flapNow(controller.state), k = f.flap + ' ' + f.by;
+        if (f.by === 'none' || f.by === 'refused' || k === lastSaid) return;    // the hold's resends: logged once
+        lastSaid = k;
+        log.info('exhaust: flap ' + f.flap + (f.by === 'read' ? ', read back from the engine unit' : ', accepted by the engine unit (it does not report the position)'));
+    }
     const panic = (on) => {
         panicked = !!on;
         if (panicked && (controller.state.requested !== 'OEM' || ['OPEN', 'CLOSED'].indexOf(controller.state.confirmed) >= 0)) {
@@ -120,9 +141,12 @@ function exhaust(ctx, car, changed, opts) {
             v.desired = auto.desired;
             v.note = auto.note();
             v.panicked = panicked;
+            const f = flapNow(controller.state);
+            v.flap = v.simulated ? v.confirmed : f.flap;
+            v.flapBy = v.simulated ? 'sim' : f.by;
             return v;
         },
     };
 }
 
-module.exports = { exhaust, FES, RPM_STALE_MS };
+module.exports = { exhaust, flapNow, FES, RPM_STALE_MS };

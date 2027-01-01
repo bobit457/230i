@@ -362,13 +362,15 @@ mgu.run({
         function drawExhaust(cv, t) {
             const v = flap.view();
             G.panel(cv, t, 24, 44, 760, 468, 'Exhaust flap');
-            const word = v.confirmed && v.confirmed !== 'UNKNOWN' ? FLAP_WORD[v.confirmed] : v.armed ? FLAP_WORD[v.desired] || 'Not known' : 'Simulated';
-            text(cv, word, 56, 190, 72, v.confirmed === 'OPEN' ? t.crit : t.text, { font: 'bold' });
+            const shown = v.armed && !v.simulated ? v.flap : v.confirmed && v.confirmed !== 'UNKNOWN' ? v.confirmed : null;
+            const word = shown ? FLAP_WORD[shown] : v.armed ? FLAP_WORD[v.desired] || 'Not known' : 'Simulated';
+            text(cv, word, 56, 190, 72, shown === 'OPEN' ? t.crit : t.text, { font: 'bold' });
             const src = !v.armed ? 'Disarmed: nothing is sent to the car'
                 : v.panicked ? 'Stop all is on: the car has the flap'
                 : v.dme ? 'Armed: the engine unit answers' : 'Armed: looking for the engine unit';
             text(cv, src, 56, 250, 22, v.armed ? t.text : t.dim);
-            if (v.armed && v.confirmed === 'UNKNOWN' && v.accepted !== null && v.desired) text(cv, 'Asked for: ' + (FLAP_WORD[v.desired] || v.desired) + ' (no read-back)', 56, 290, 20, t.dim);
+            if (v.armed && v.flapBy === 'accepted') text(cv, 'Accepted by the engine unit (it does not report the position)', 56, 290, 20, t.dim);
+            else if (v.armed && v.flapBy === 'refused' && v.desired) text(cv, 'Asked for: ' + (FLAP_WORD[v.desired] || v.desired) + ' (not taken)', 56, 290, 20, t.dim);
             if (v.note) text(cv, v.note.text, 56, 330, 20, v.note.warn ? t.warn : t.dim);
             if (v.armed && v.dme && v.blocked) text(cv, 'This engine unit does not take the flap command', 56, 370, 20, t.warn);
             else if (v.error) text(cv, String(v.error).slice(0, 70), 56, 370, 20, t.warn);

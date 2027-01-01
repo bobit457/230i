@@ -198,6 +198,8 @@ function load(opts) {
             hsv(h, s, v) { const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return [Math.round(f(5) * 255), Math.round(f(3) * 255), Math.round(f(1) * 255)]; },
             hueOf: () => 200, snapHue: (h) => h, moves: (l) => !!l && ['breathing', 'rainbow', 'fade', 'wave'].indexOf(l.kind) >= 0, setDecor() {},
         },
+        // the processor and memory line in the log: its own test is in tests/test_model.js
+        './mc_stats': { stats: () => { calls.stats = (calls.stats || 0) + 1; return () => {}; } },
         './mc_carsays': { turnOf: () => null, doorsOf: () => [], DAY_NIGHT: { TAG: 1, NACHT: 2 } },
         // the cluster photo album: its own code, not run here (a stand-in that stays off)
         './cluster_album_control': { createAlbumControl: () => ({ enabled: () => false, status: () => 'Off', toggle() {}, stop() {} }) },
@@ -208,9 +210,18 @@ function load(opts) {
                 armed: () => f.armed,
                 press: (m) => { f.presses.push(m); f.selected = m; return Promise.resolve(null); },
                 setArmed: (on) => { f.arms.push(on); f.armed = !!on; return Promise.resolve(null); },
-                view: () => Object.assign({ requested: 'OEM', accepted: null, confirmed: f.armed ? 'OEM' : 'UNKNOWN', comm: 'OK', busy: false,
-                    error: null, simulated: !f.armed, blocked: false, dme: f.armed ? '0F1234' : null, armed: f.armed, selected: f.selected,
-                    desired: f.selected === 'DRIVE' ? 'OEM' : f.selected, note: null, panicked: false }, opts.flapView || {}),
+                view: () => {
+                    const v = Object.assign({ requested: 'OEM', accepted: null, confirmed: f.armed ? 'OEM' : 'UNKNOWN', comm: 'OK', busy: false,
+                        error: null, simulated: !f.armed, blocked: false, dme: f.armed ? '0F1234' : null, armed: f.armed, selected: f.selected,
+                        desired: f.selected === 'DRIVE' ? 'OEM' : f.selected, note: null, panicked: false }, opts.flapView || {});
+                    // mc_exhaust.js's flapNow: read back, else the mode the engine unit accepted
+                    const known = ['OPEN', 'CLOSED', 'OEM'];
+                    if (v.flap === undefined) {
+                        v.flap = known.indexOf(v.confirmed) >= 0 ? v.confirmed : v.accepted === true && known.indexOf(v.requested) >= 0 ? v.requested : null;
+                        v.flapBy = known.indexOf(v.confirmed) >= 0 ? 'read' : v.flap ? 'accepted' : v.accepted === false ? 'refused' : 'none';
+                    }
+                    return v;
+                },
             };
         } },
     };

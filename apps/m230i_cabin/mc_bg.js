@@ -8,7 +8,8 @@
  *     lights.js, lin.js, scenes.js, control.js and others.js, unchanged, wired as Ambient config's own background wires
  *     them, without its strobe, light show and flasher lever (left out of 230i on purpose);
  *   - each drive's summary (kit/runtime/drivelog.js, as Warm-Up keeps it);
- *   - the car's status values for the Car page (range, fuel, 12 V battery, outside temperature).
+ *   - the car's status values for the Car page (range, fuel, 12 V battery, outside temperature);
+ *   - a line in the log once a minute with the head unit's processor and memory use (mc_stats.js).
  * Everything but the ambient light only reads.
  *
  *   const bg = await background({ settings, signals, log, dataDir });
@@ -28,6 +29,7 @@ const { Control } = require('./control');
 const { Others } = require('./others');
 const S = require('./scenes');
 const { turnOf, doorsOf, DAY_NIGHT } = require('./mc_carsays');
+const { stats } = require('./mc_stats');
 
 // Ambient config's timings (main.js there)
 const READ_FAILS = 3;               // light reads that failed in a row: the body module's write is tried first from then
@@ -51,6 +53,8 @@ function conditionFrom(v) {
 async function background(bg) {
     const { settings, signals, log } = bg;
     const events = new EventEmitter();
+    // the processor and memory in the log once a minute (mc_stats.js: read-only, for the QR log)
+    stats(log);
     const owner = () => settings.get('lightsOwner') === true;
     const watch = (iface, handlers, opts) => (signals && signals.watch
         ? Promise.resolve(signals.watch(iface, '1', handlers, log, opts)).catch((e) => { log.warn(iface + ': ' + msg(e)); return null; })

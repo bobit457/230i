@@ -129,6 +129,11 @@ const ac = JSON.parse(read(path.join(UP, 'apps', 'ambient_config', 'app.json')))
 ['de.bmw.body.interiorillumination.AmbientLight', 'de.bmw.infotainment.misc.ComfortFunctionIuK', 'de.bmw.infotainment.misc.MDrive', 'com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu']
     .forEach((i) => ok(JSON.stringify(spec.signals[i]) === JSON.stringify(ac.signals[i]), i + ' declared as Ambient config does'));
 ok(spec.signals['de.bmw.infotainment.drivingexcitement.FES'].statusFESVehicleDynamicSwitchHMI === 'rs', 'the driving mode declared');
+// app.json's Vehicle entry replaces the kit's platform one (kit/tools/build.py PLATFORM_PROXIES): without the units field
+// there, BMW's SDK fails at the start ("CurrentVehicleUnits::initVehicleDataProxy failed ... 'getValue' of undefined")
+ok(spec.signals['de.bmw.infotainment.vehicle.Vehicle'].statusNewCurrentUnitsStatusExt === 'rs'
+    && /"de\.bmw\.infotainment\.vehicle\.Vehicle": \{"attributes": \{"statusNewCurrentUnitsStatusExt": "rs"\}/.test(read(path.join(ROOT, 'kit', 'tools', 'build.py'))),
+'the car\'s units field the SDK needs kept in the Vehicle entry');
 ok(/^[a-z][a-z0-9_]*$/.test(spec.id) && spec.id.indexOf('_') > 0, 'an id with a prefix of its own');
 ok(/^\d+\.\d+\.\d+$/.test(spec.version) && /^[A-Z0-9]{4}$/.test(spec.loggingId), 'version and logging id');
 const ids = [];

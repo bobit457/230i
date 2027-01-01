@@ -38,6 +38,7 @@ function layoutOk(h, what) {
     }
 }
 const hasText = (h, re) => h.last.texts.some((t) => re.test(t.s));
+const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // the Exhaust page's flap state
 
 (async () => {
     // ===== 1. lights off (the default): nothing talks to the body module =====
@@ -326,8 +327,35 @@ const hasText = (h, re) => h.last.texts.some((t) => re.test(t.s));
         await h.started;
         await h.tab(6);
         await h.frame();
-        ok(hasText(h, /does not take the flap command/) && hasText(h, /no read-back/), 'Exhaust: a refusing engine unit and an unconfirmed ask are said');
+        ok(hasText(h, /does not take the flap command/) && hasText(h, /not taken/), 'Exhaust: a refusing engine unit and an ask it did not take are said');
+        ok(!hasText(h, /Accepted by the engine unit/), 'Exhaust: a refused ask is not called accepted');
         layoutOk(h, 'Exhaust (refused)');
+    }
+    {
+        // a G42: the engine unit accepts Open but its read-back never says where the flap is
+        const h = H.load({ flapArmed: true, flapView: { requested: 'OPEN', accepted: true, confirmed: 'UNKNOWN' } });
+        await h.started;
+        await h.tab(6);
+        await h.frame();
+        ok(bigWord(h) === 'Open', 'Exhaust: an accepted Open shows as Open, not as not known (' + bigWord(h) + ')');
+        ok(!hasText(h, /no read-back/), 'Exhaust: no "Not known" for an accepted command');
+        ok(hasText(h, /Accepted by the engine unit \(it does not report the position\)/), 'Exhaust: says it was accepted, not read back');
+        ok(h.calls.stats === 1, 'the processor and memory line is started once, at the start');
+        layoutOk(h, 'Exhaust (accepted)');
+    }
+    {
+        const h = H.load({ flapArmed: true, flapView: { requested: 'OEM', accepted: true, confirmed: 'UNKNOWN' } });
+        await h.started;
+        await h.tab(6);
+        await h.frame();
+        ok(bigWord(h) === 'Car\'s own' && hasText(h, /Accepted by the engine unit/), 'Exhaust: an accepted hand-back shows as the car\'s own');
+    }
+    {
+        const h = H.load({ flapArmed: true, flapView: { requested: 'OPEN', accepted: true, confirmed: 'CLOSED' } });
+        await h.started;
+        await h.tab(6);
+        await h.frame();
+        ok(bigWord(h) === 'Closed' && !hasText(h, /Accepted by the engine unit/), 'Exhaust: a read-back wins over the accepted command');
     }
 
     console.log((fails ? 'FAILED ' : 'ok ') + (checks - fails) + '/' + checks + ' checks (screens, the light switch)');

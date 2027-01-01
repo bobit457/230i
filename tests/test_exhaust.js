@@ -22,7 +22,7 @@ Module._load = function (req, parent, isMain) {                 // the app's ./k
 
 const { AutoFlap, flapFor, modeName } = require(path.join(APP, 'auto'));
 const { Controller } = require(path.join(APP, 'controller'));
-const { exhaust } = require(path.join(APP, 'mc_exhaust'));
+const { exhaust, flapNow } = require(path.join(APP, 'mc_exhaust'));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const quiet = { info() {}, warn() {}, error() {} };
@@ -273,6 +273,7 @@ function car(o) {
                 if (sid === 0x22) {
                     const did = (d[0] << 8) | d[1];
                     if (did === 0xF190) frame([0x62, 0xF1, 0x90].concat([...'WBATEST'].map((c) => c.charCodeAt(0))));
+                    else if (did === 0x62FD && o.noReadBack) frame([0x7F, 0x22, 0x31]);       // a G42: the commanded % not given
                     else if (did === 0x62FD) frame([0x62, 0x62, 0xFD, dme.tester >> 8, dme.tester & 255]);
                     else if (did === 0x64FD) frame([0x62, 0x64, 0xFD, 0]);
                     else frame([0x7F, 0x22, 0x31]);
@@ -477,7 +478,7 @@ function rig(o) {
     const settings = { get: (k) => values[k], set: (k, v) => { values[k] = v; listeners.forEach((f) => f(k, v)); }, onChange: (f) => listeners.push(f) };
     const d = Object.assign({ rpm: 900, condition: 8, demo: false }, o.car || {});
     const kitCar = { data: () => d, lastCar: Date.now() };
-    const ctx = { log: quiet, signals, settings, spec: {}, onPanic: (f) => { panicFn = f; } };
+    const ctx = { log: o.log || quiet, signals, settings, spec: {}, onPanic: (f) => { panicFn = f; } };
     const ex = exhaust(ctx, kitCar, () => { changes++; }, { setInterval: (f, ms) => { timers.push([f, ms]); return timers.length; } });
     return { ex, c, values, watched, timers, d, proxies: () => proxies, panic: (on) => panicFn(on), changes: () => changes,
         f2: () => c.dme.sent.filter((x) => x.startsWith('2f')) };
@@ -508,6 +509,42 @@ async function wiringTests() {
         await sleep(30);
         assert.deepStrictEqual(r.f2(), ['2f 60 fd 03 03 e8', '2f 60 fd 03 23 28', '2f 60 fd 00']);
         assert.strictEqual(r.ex.view().selected, 'OEM');
+    });
+    await t('wiring, Armed: an accepted command shows as the flap\'s state when the car does not read it back (a G42)', async () => {
+        const said = [];
+        const r = rig({ set: { arm: 'on' }, noReadBack: true, log: { info: (s) => said.push(s), warn() {}, error() {} } });
+        await r.ex.start();
+        await r.ex.press('OPEN'); await sleep(30);
+        let v = r.ex.view();
+        assert.strictEqual(v.confirmed, 'UNKNOWN');                     // the controller still says it was not read back
+        assert.strictEqual(v.flap, 'OPEN'); assert.strictEqual(v.flapBy, 'accepted');
+        await r.ex.controller.setMode('OPEN'); await sleep(10);        // the hold's resend: not logged again
+        await r.ex.press('CLOSED'); await sleep(30);
+        v = r.ex.view();
+        assert.strictEqual(v.flap, 'CLOSED'); assert.strictEqual(v.flapBy, 'accepted');
+        const lines = said.filter((l) => /^exhaust: flap /.test(l));
+        assert.deepStrictEqual(lines, ['exhaust: flap OPEN, accepted by the engine unit (it does not report the position)',
+            'exhaust: flap CLOSED, accepted by the engine unit (it does not report the position)']);
+    });
+    await t('wiring, Armed: a flap read back from the engine unit is shown and logged as read back', async () => {
+        const said = [];
+        const r = rig({ set: { arm: 'on' }, log: { info: (s) => said.push(s), warn() {}, error() {} } });
+        await r.ex.start();
+        await r.ex.press('OPEN'); await sleep(30);
+        const v = r.ex.view();
+        assert.strictEqual(v.flap, 'OPEN'); assert.strictEqual(v.flapBy, 'read');
+        assert.deepStrictEqual(said.filter((l) => /^exhaust: flap /.test(l)), ['exhaust: flap OPEN, read back from the engine unit']);
+    });
+    await t('flapNow: read back wins, then the accepted mode, a refusal is no state', async () => {
+        assert.deepStrictEqual(flapNow({ confirmed: 'CLOSED', accepted: true, requested: 'OPEN' }), { flap: 'CLOSED', by: 'read' });
+        assert.deepStrictEqual(flapNow({ confirmed: 'UNKNOWN', accepted: true, requested: 'OEM' }), { flap: 'OEM', by: 'accepted' });
+        assert.deepStrictEqual(flapNow({ confirmed: 'UNKNOWN', accepted: false, requested: 'OPEN' }), { flap: null, by: 'refused' });
+        assert.deepStrictEqual(flapNow({ confirmed: 'UNKNOWN', accepted: null, requested: 'OEM' }), { flap: null, by: 'none' });
+    });
+    await t('wiring, Disarmed: the simulated state is shown as simulated, never as accepted by the car', async () => {
+        const r = rig();
+        await r.ex.press('OPEN'); await sleep(30);
+        assert.strictEqual(r.ex.view().flapBy, 'sim');
     });
     await t('wiring: Drive mode follows the driving mode (Sport -> Open, Eco Pro -> Close)', async () => {
         const r = rig({ set: { arm: 'on' } });

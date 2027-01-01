@@ -47,7 +47,19 @@ tuning software** set to MHD, it uses MHD's own flap setting instead (`2F 02 00 
 - **Stop all** (the kit's) hands the flap back and holds every other command until it ends.
 - Engine Config tested the command on a G20 320i (B48) and one other MG1 car. It has not been run on a G42 230i yet.
 
+- **What the page shows:** the flap's state read back from the engine unit when it gives one. A G42's engine unit
+  accepts the command but doesn't report the flap's position, so the page then shows the mode it accepted, with
+  "Accepted by the engine unit".
+
 An open flap is louder; noise rules differ by place.
+
+## Log (Settings > QR log)
+
+Once a minute the log gets a line with the head unit's processor and memory use, for example
+`cpu 23% (4 cores, load 1.42) app 2.6% rss 64MB, mem free 812 of 3900MB, apps 9 612MB`:
+the whole processor's busy share since the line before, the 1-minute load, this app's own processor share (of one
+core) and memory, the memory the system can still give, and the apps the platform counts with their memory together
+(it stops apps at 1000 MB). It only reads `/proc` (`apps/m230i_cabin/mc_stats.js`).
 
 ## Install over the air (MGU Store)
 
@@ -105,11 +117,18 @@ node tests/test_static.js ../idrive7-apps   # Node 8 rules, kit unchanged from u
 
 ## Checked here and still needs the car
 
-Checked: the tests above pass (292, 3,761, 389 and 70 checks), and every page renders in the kit's own emulator
+Checked: the tests above pass (299, 3,825, 391 and 74 checks), and every page renders in the kit's own emulator
 (`screenshots/`), placed in the iDrive 8 screen (2880 × 960, app area 0,76 2880 × 764).
 
 Still needs the car: the head unit's own build and install, the real GPU drawing, and the ambient light
 engine on a G42 (it is car-tested on the G20 family, which uses the same body module).
+
+## Changes
+
+- **1.1.1:** the processor and memory line in the log; the Exhaust page shows an accepted command as the flap's
+  state when the car gives no read-back; the car's units field is declared again, so BMW's SDK no longer fails at
+  the start ("CurrentVehicleUnits ... 'getValue' of undefined", then an unhandled rejection).
+- **1.1.0:** the Exhaust page.
 
 ## Credits
 
