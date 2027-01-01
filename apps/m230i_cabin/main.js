@@ -17,6 +17,9 @@
  * The light engine is Ambient config's (cauliflowermossgrape/idrive7-apps, MIT; see NOTICE), run from mc_bg.js.
  */
 const mgu = require('./kit/mgu');
+// BMW's SDK fails by itself at the start (the car's units: its vehicle data isn't given to home-made apps) and at the
+// end (pwfStatus): one quiet line instead of an unhandled rejection (mc_sdkguard.js). Before mgu.run builds the app.
+require('./mc_sdkguard').guard(mgu.log);
 const G = require('./kit/gauges');
 const { withAlpha } = require('./kit/canvas');
 const Car = require('./cluster_park_signals').withParkEvidence(require('./kit/car'));

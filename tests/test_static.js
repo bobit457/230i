@@ -14,7 +14,7 @@ const ROOT = path.join(__dirname, '..');
 const APP = path.join(ROOT, 'apps', 'm230i_cabin');
 const KIT = path.join(ROOT, 'kit', 'runtime');
 const UP = process.argv[2] || path.join(__dirname, '..', '..', 'idrive7-apps');
-const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exhaust.js'];
+const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exhaust.js', 'mc_stats.js', 'mc_sdkguard.js'];
 const REUSED = ['ambient.js', 'lights.js', 'lin.js', 'scenes.js', 'control.js', 'others.js'];
 // the exhaust flap: Engine Config's own files (apps/live_adjustments), unchanged
 const FLAP = ['controller.js', 'diaglink.js', 'adapters.js', 'real_adapters.js', 'mhd.js', 'one_unit.js', 'auto.js', 'rescan.js'];

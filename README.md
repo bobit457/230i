@@ -117,7 +117,7 @@ node tests/test_static.js ../idrive7-apps   # Node 8 rules, kit unchanged from u
 
 ## Checked here and still needs the car
 
-Checked: the tests above pass (299, 3,825, 391 and 74 checks), and every page renders in the kit's own emulator
+Checked: the tests above pass (309, 3,825, 431 and 74 checks), and every page renders in the kit's own emulator
 (`screenshots/`), placed in the iDrive 8 screen (2880 × 960, app area 0,76 2880 × 764).
 
 Still needs the car: the head unit's own build and install, the real GPU drawing, and the ambient light
@@ -125,6 +125,9 @@ engine on a G42 (it is car-tested on the G20 family, which uses the same body mo
 
 ## Changes
 
+- **1.1.3:** BMW's SDK can't build its vehicle data on this head unit (it isn't given to home-made apps), so the car's
+  units failed at the start with an unhandled rejection, and pwfStatus at shutdown. The app now catches both and writes
+  one line instead; it keeps its own Units setting. Adding the units field in 1.1.1 only moved the error.
 - **1.1.1:** the processor and memory line in the log; the Exhaust page shows an accepted command as the flap's
   state when the car gives no read-back; the car's units field is declared again, so BMW's SDK no longer fails at
   the start ("CurrentVehicleUnits ... 'getValue' of undefined", then an unhandled rejection).

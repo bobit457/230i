@@ -199,6 +199,8 @@ function load(opts) {
             hueOf: () => 200, snapHue: (h) => h, moves: (l) => !!l && ['breathing', 'rainbow', 'fade', 'wave'].indexOf(l.kind) >= 0, setDecor() {},
         },
         // the processor and memory line in the log: its own test is in tests/test_model.js
+        // BMW's SDK guard: its own test is in tests/test_model.js
+        './mc_sdkguard': { guard: (lg) => { calls.guard = (calls.guard || 0) + 1; calls.guardLog = lg; return { units: 0, unsubscribe: 0 }; } },
         './mc_stats': { stats: () => { calls.stats = (calls.stats || 0) + 1; return () => {}; } },
         './mc_carsays': { turnOf: () => null, doorsOf: () => [], DAY_NIGHT: { TAG: 1, NACHT: 2 } },
         // the cluster photo album: its own code, not run here (a stand-in that stays off)

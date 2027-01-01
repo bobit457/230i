@@ -125,5 +125,43 @@ ok(U.clock(0) === '0:00' && U.clock(65000) === '1:05' && U.clock(3600000) === '1
     ok(logged.length === 2 && typeof stop === 'function', 'stats: each minute a line');
 }
 
-console.log((fails ? 'FAILED ' : 'ok ') + (checks - fails) + '/' + checks + ' checks (mc_model, mc_units, mc_stats)');
-process.exitCode = fails ? 1 : 0;
+// ---- mc_sdkguard: BMW's SDK failing at the start (the car's units) and the end (pwfStatus), against a made-up SDK ----
+(async () => {
+    const EventEmitter = require('events');
+    const G = require(path.join(APP, 'mc_sdkguard'));
+    const lines = [], log = { info: (s) => lines.push(s) };
+    // the SDK's shapes as its log names them: CurrentVehicleUnits with initVehicleDataProxy, an Attribute with unsubscribe
+    class CurrentVehicleUnits {
+        initVehicleDataProxy() { return Promise.reject(new Error('CurrentVehicleUnits::initVehicleDataProxy failed due to TypeError: Cannot read property \'subscribe\' of undefined')); }
+    }
+    class Attribute {
+        constructor(ready) { this.ready = ready; }
+        unsubscribe() { if (!this.ready) throw new Error('Attribute::unsubscribe() - Attribute or proxy not initialized'); return 'done'; }
+    }
+    class Other { unsubscribe() { throw new Error('not initialized'); } }
+    const proc = new EventEmitter(), passed = [];
+    proc.on('unhandledRejection', (e) => passed.push(String(e && e.message)));
+    const found = G.guard(log, { modules: [{ CurrentVehicleUnits, Attribute, Other }, CurrentVehicleUnits], process: proc });
+    ok(found.units === 1 && found.unsubscribe === 1, 'sdk guard: the units class and the Attribute class found once each');
+    ok(await new CurrentVehicleUnits().initVehicleDataProxy() === undefined, 'sdk guard: the units failure caught where it starts');
+    ok(lines.length === 1 && lines[0] === G.LINE && lines[0].length < 120, 'sdk guard: one short line in the log');
+    proc.emit('unhandledRejection', new Error('CurrentVehicleUnits::initVehicleDataProxy failed due to TypeError'), null);
+    proc.emit('unhandledRejection', new Error('VehicleDataImpl::init failed due to Failed to build proxy'), null);
+    ok(passed.length === 0 && lines.length === 1, 'sdk guard: a vehicle-data rejection from any step is not passed on, and the line is said once');
+    proc.emit('unhandledRejection', new Error('something of the app\'s own'), null);
+    ok(passed.length === 1 && passed[0] === 'something of the app\'s own', 'sdk guard: every other rejection still goes on');
+    ok(new Attribute(false).unsubscribe() === undefined && new Attribute(true).unsubscribe() === 'done', 'sdk guard: unsubscribe with no proxy is quiet, a real one still works');
+    let threw = false;
+    try { new Other().unsubscribe(); } catch (e) { threw = true; }
+    ok(threw, 'sdk guard: only the SDK\'s Attribute is changed');
+    const again = G.guard(log, { modules: [{ CurrentVehicleUnits, Attribute }], process: proc });
+    ok(again.units === 0 && again.unsubscribe === 0, 'sdk guard: guarding twice changes nothing');
+    ok(G.guard(undefined, { modules: [null, 5, 'x', { get bad() { throw new Error('x'); } }], process: new EventEmitter() }).units === 0, 'sdk guard: odd exports and no log do not throw');
+    // a real process: Node gets true back, so a vehicle-data rejection is handled
+    const p = Promise.reject(new Error('CurrentVehicleUnits::initVehicleDataProxy failed'));
+    G.guard(log, { modules: [] });
+    await new Promise((r) => setTimeout(r, 20));
+    ok(!!p, 'sdk guard: a real unhandled vehicle-data rejection does not stop Node');
+    console.log((fails ? 'FAILED ' : 'ok ') + (checks - fails) + '/' + checks + ' checks (mc_model, mc_units, mc_stats, mc_sdkguard)');
+    process.exitCode = fails ? 1 : 0;
+})();
