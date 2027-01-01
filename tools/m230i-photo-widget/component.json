@@ -1,0 +1,27 @@
+{
+  "id": "m230i-photo-widget",
+  "kind": "tool",
+  "title": "230i photo widget registration (parked test candidate)",
+  "description": "Registers one separate ID8 photo widget. Requires Cluster Renderer 0.11.13. No executable, service, restart, or automatic widget selection.",
+  "version": "0.1.0",
+  "mguHmi": [
+    "ID8"
+  ],
+  "uninstallable": true,
+  "requires": {
+    "cluster-render": "0.11.13",
+    "mgu-deploy": "0.8.62"
+  },
+  "files": [
+    {
+      "path": "cluster-render.d/m230iphoto.conf",
+      "from": "cluster-render.d/m230iphoto.conf",
+      "mode": "0644"
+    },
+    {
+      "path": "cluster-render.d/m230iphoto.png",
+      "from": "cluster-render.d/m230iphoto.png",
+      "mode": "0644"
+    }
+  ]
+}
