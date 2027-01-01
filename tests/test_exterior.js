@@ -42,7 +42,7 @@ Module._load = function (req, parent, isMain) {
     if (req.startsWith('./kit/')) return load.call(this, path.join(KIT, req.slice(6)), parent, isMain);
     return load.call(this, req, parent, isMain);
 };
-const { exteriorLights, parkedNow, shortNote, FRESH_MS, G42, ALL } = require(path.join(APP, 'mc_exterior'));
+const { exteriorLights, parkedNow, shortNote, FRESH_MS, G42, ALL, AT_START_MS } = require(path.join(APP, 'mc_exterior'));
 const Presets = require(path.join(APP, 'presets'));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -78,7 +78,8 @@ function rig(o) {
     const state = { away: false, shown: true };
     const bg = { away: () => state.away, engineOn: () => ({ lights: { hold: (k, on) => { holds.push([k, on]); return Promise.resolve(); } } }) };
     let tick = null;
-    const x = exteriorLights(ctx, Car, bg, () => {}, { shown: () => state.shown, setInterval: (fn) => { tick = fn; return { unref() {} }; } });
+    const x = exteriorLights(ctx, Car, bg, () => {}, { shown: () => state.shown, setInterval: (fn) => { tick = fn; return { unref() {} }; },
+        atStartMs: o.atStartMs || 0, setTimeout: o.setTimeout });
     // the page's 250 ms check, by hand
     const check = async () => { tick(); await sleep(10); };
     return { x, car, Car, ctx, values, logs, holds, state, check };
@@ -417,6 +418,27 @@ const flashes = (d) => d.sent.filter((s) => /^40 2E D5 42 00 .. 00 (?!00)/.test(
         ['Sequence: the body controller refused the diagnostic session', 'Sequence stopped: refused (NRC 22)',
             'Sequence not started: the lights rest 12 s more', 'Sequence done (30 s at most)', 'x'.repeat(80)]
             .forEach((s) => assert.ok(shortNote(s).length <= 48, shortNote(s)));
+    });
+
+    await t('1.1.8: switched on when the app starts: the body controller looked for 25 s on, not at once', async () => {
+        made.length = 0;
+        const waits = [];
+        const g = rig({ settings: { extArm: 'on' }, atStartMs: AT_START_MS, setTimeout: (f, ms) => { waits.push([f, ms]); return waits.length; } });
+        await sleep(20);
+        assert.strictEqual(made.length, 0, 'no link yet');
+        assert.deepStrictEqual(waits.map((w) => w[1]), [25000]);
+        waits[0][0](); await sleep(40);
+        assert.strictEqual(made.length, 1);
+        assert.ok(g.x.lamps && g.x.lamps.kind, 'found after the wait');
+    });
+    await t('1.1.8: Play during the start\'s wait looks for the body controller at once', async () => {
+        made.length = 0;
+        const waits = [];
+        const g = rig({ settings: { extArm: 'on' }, atStartMs: AT_START_MS, setTimeout: (f, ms) => { waits.push([f, ms]); return waits.length; } });
+        await g.x.play(); await sleep(40);
+        assert.strictEqual(made.length, 1);
+        waits[0][0](); await sleep(20);
+        assert.strictEqual(made.length, 1, 'the wait\'s end starts nothing twice');
     });
 
     results.forEach((r) => console.log(r));

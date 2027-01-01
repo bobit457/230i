@@ -23,6 +23,7 @@ Module._load = function (req, parent, isMain) {                 // the app's ./k
 const { AutoFlap, flapFor, modeName } = require(path.join(APP, 'auto'));
 const { Controller } = require(path.join(APP, 'controller'));
 const { exhaust, flapNow } = require(path.join(APP, 'mc_exhaust'));
+const { READBACK_MS } = require(path.join(APP, 'mc_exhaust'));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const quiet = { info() {}, warn() {}, error() {} };
@@ -471,16 +472,19 @@ function rig(o) {
     const c = car(o), values = Object.assign({ arm: 'off', hold: 'on', closeLimit: '4000', driveLink: 'off' }, o.set || {});
     const listeners = [], watched = [], timers = [];
     let proxies = 0, panicFn = null, changes = 0;
+    let avail = null;
     const signals = Object.assign({}, c.signals, {
         async proxy() { proxies++; return {}; },
+        async onAvailable(p, f) { avail = f; f(true); },
         watch(iface, inst, handlers) { watched.push({ iface, handlers }); return Promise.resolve({}); },
     });
     const settings = { get: (k) => values[k], set: (k, v) => { values[k] = v; listeners.forEach((f) => f(k, v)); }, onChange: (f) => listeners.push(f) };
     const d = Object.assign({ rpm: 900, condition: 8, demo: false }, o.car || {});
     const kitCar = { data: () => d, lastCar: Date.now() };
     const ctx = { log: o.log || quiet, signals, settings, spec: {}, onPanic: (f) => { panicFn = f; } };
-    const ex = exhaust(ctx, kitCar, () => { changes++; }, { setInterval: (f, ms) => { timers.push([f, ms]); return timers.length; } });
-    return { ex, c, values, watched, timers, d, proxies: () => proxies, panic: (on) => panicFn(on), changes: () => changes,
+    const ex = exhaust(ctx, kitCar, () => { changes++; }, { setInterval: (f, ms) => { timers.push([f, ms]); return timers.length; },
+        atStartMs: o.atStartMs || 0, setTimeout: o.setTimeout, now: o.now });
+    return { avail: (on) => avail(on), ex, c, values, watched, timers, d, proxies: () => proxies, panic: (on) => panicFn(on), changes: () => changes,
         f2: () => c.dme.sent.filter((x) => x.startsWith('2f')) };
 }
 
@@ -591,11 +595,92 @@ async function wiringTests() {
     });
 }
 
+/* ------------------------------------------------------------------------- 230i 1.1.8: a lighter link -- */
+
+async function lighterTests() {
+    const reads = (c) => c.dme.sent.filter((x) => x === '22 62 fd' || x === '22 64 fd').length;
+    await t('1.1.8: the hold\'s repeat of the same mode is not read back again within a minute; a new mode is', async () => {
+        let now = 1000000;
+        const r = rig({ set: { arm: 'on' }, now: () => now });
+        await r.ex.start();
+        const ctl = r.ex.controller;
+        await ctl.setMode('OPEN');
+        const r0 = reads(r.c);
+        assert.strictEqual(ctl.state.confirmed, 'OPEN');
+        now += 15000; await ctl.setMode('OPEN');               // the hold, 15 s on
+        now += 15000; await ctl.setMode('OPEN');
+        assert.strictEqual(reads(r.c), r0, 'no read-back for the repeats');
+        assert.strictEqual(ctl.state.confirmed, 'OPEN', 'the last read-back stands');
+        assert.strictEqual(r.ex.view().flapBy, 'read');
+        assert.strictEqual(r.f2().length, 3, 'the command itself still goes every time');
+        now += READBACK_MS; await ctl.setMode('OPEN');           // a minute on: read back again
+        assert.strictEqual(reads(r.c), r0 + 2);
+        await ctl.setMode('CLOSED');                              // another mode: read back at once
+        assert.strictEqual(reads(r.c), r0 + 4);
+        assert.strictEqual(ctl.state.confirmed, 'CLOSED');
+        await ctl.setMode('OEM');
+        assert.strictEqual(reads(r.c), r0 + 6);
+        await ctl.refresh();                                      // a refresh still reads
+        assert.ok(reads(r.c) > r0 + 6);
+    });
+    await t('1.1.8: the hold through auto.js: Open goes every 15 s, read back once', async () => {
+        let now = 1000000;
+        const r = rig({ set: { arm: 'on' }, now: () => now });
+        await r.ex.start();
+        await r.ex.press('OPEN'); await sleep(30);
+        const r0 = reads(r.c), f0 = r.f2().length;
+        for (let i = 0; i < 3; i++) { now += 15000; await r.ex.controller.setMode(r.ex.auto.effective()); }
+        assert.strictEqual(r.f2().length, f0 + 3); assert.strictEqual(reads(r.c), r0);
+    });
+    await t('1.1.8: a refused command is read back next time (no stale read-back kept)', async () => {
+        const r = rig({ set: { arm: 'on' }, needSession: true });
+        await r.ex.start();
+        await r.ex.controller.setMode('OPEN'); const r0 = reads(r.c);
+        await r.ex.controller.setMode('OPEN');
+        assert.strictEqual(reads(r.c), r0 + 2);
+    });
+    await t('1.1.8: Armed at the app\'s start, the engine unit is looked for after the wait, not at once', async () => {
+        const waits = [];
+        const r = rig({ set: { arm: 'on' }, atStartMs: 5000, setTimeout: (f, ms) => { waits.push([f, ms]); return waits.length; } });
+        await sleep(30);
+        assert.strictEqual(r.c.dme.sent.length, 0, 'nothing on the link during the wait');
+        assert.ok(r.watched.some((w) => w.iface === 'de.bmw.infotainment.drivingexcitement.FES'), 'the driving mode watched at once');
+        assert.deepStrictEqual(waits.map((w) => w[1]), [5000]);
+        waits[0][0](); await r.ex.start();
+        assert.ok(r.c.dme.sent.length > 0 && r.f2().length === 0, 'then the look-up, reads only');
+        assert.ok(r.ex.view().dme);
+    });
+    await t('1.1.8: a press during the start\'s wait ends it and goes to the car, not the simulator', async () => {
+        const waits = [];
+        const r = rig({ set: { arm: 'on' }, atStartMs: 5000, setTimeout: (f, ms) => { waits.push([f, ms]); return waits.length; } });
+        await sleep(10);
+        await r.ex.press('OPEN'); await sleep(30);
+        assert.deepStrictEqual(r.f2(), ['2f 60 fd 03 03 e8']);
+        assert.strictEqual(r.ex.view().flapBy, 'read');
+    });
+    await t('1.1.8: armed by hand on the page, no wait', async () => {
+        const waits = [];
+        const r = rig({ atStartMs: 5000, setTimeout: (f, ms) => { waits.push([f, ms]); return waits.length; } });
+        await r.ex.setArmed(true);
+        assert.strictEqual(waits.length, 0); assert.ok(r.ex.view().dme);
+    });
+    await t('1.1.8: the link is told "available" again while it is: no new look-up; a real return: one', async () => {
+        const r = rig({ set: { arm: 'on' } });
+        await r.ex.start();
+        const n0 = r.c.dme.sent.length;
+        r.avail(true); r.avail(true); await sleep(60);
+        assert.strictEqual(r.c.dme.sent.length, n0, 'nothing sent');
+        r.avail(false); await sleep(30); r.avail(true); await sleep(80);
+        assert.ok(r.c.dme.sent.some((x, i) => i >= n0 && x === '22 f1 90'), 'looked for again after a real return');
+    });
+}
+
 (async () => {
     await autoTests();
     await controllerTests();
     await mhdTests();
     await wiringTests();
+    await lighterTests();
     results.forEach((l) => console.log(l));
     const failed = results.filter((l) => l.startsWith('FAIL')).length;
     console.log(failed ? 'FAILED ' + failed + ' of ' + results.length + ' (exhaust flap)' : 'ok ' + results.length + '/' + results.length + ' checks (exhaust flap)');

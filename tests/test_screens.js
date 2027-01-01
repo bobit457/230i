@@ -463,6 +463,7 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
         await h.started;
         await h.settle(5);
         await h.tab(7);
+        await h.settle(400);        // 1.1.8: switched on at the start, the body controller is looked for once the page opens
         await h.frame();
         ok(hasText(h, /no light functions/) && !!h.find('ext-look') && !!h.find('ext-disarm'), 'Exterior: a car that can\'t is said, with Look again and Switch off');
         layoutOk(h, 'Exterior (cannot)');

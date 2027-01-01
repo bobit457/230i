@@ -33,7 +33,8 @@ const { stats } = require('./mc_stats');
 
 // Ambient config's timings (main.js there)
 const READ_FAILS = 3;               // light reads that failed in a row: the body module's write is tried first from then
-const FIND_LATER_MS = 5000;         // lights known from an earlier start: read again once the first colour is out
+const FIND_LATER_MS = 15000;        // lights known from an earlier start: read again once the first colour is out and the
+                                    // engine unit has been looked for (230i 1.1.8: 5 s in 1.1.7, when the two met on the link)
 const FAULT_RECHECK_MS = 30000;     // a light faulty at the search: read again this long after our colour is on
 const RETRY_MS = 120000;            // lights that did not answer: asked again every 2 min while the car is in use
 const IDLE_MS = 15 * 60000;         // without the car's own state: not driven nor the app used this long = parked and left

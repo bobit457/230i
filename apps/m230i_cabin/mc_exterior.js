@@ -56,6 +56,7 @@ const MAX_TICKS = 60;               // the longest any light is lit for a beat: 
 /** The time (10 ms steps) for a beat's light with `after` requests still to send after it: lit until the last one's flash ends. */
 const unisonTicks = (after, req) => Math.max(3, Math.min(MAX_TICKS, Math.round((FLASH_MS + after * req) / 10)));
 const PLAY_MS = 30000;              // one press: at most 30 s (lamps.js's, strobe.js MAX_MS)
+const AT_START_MS = 25000;          // switched on when the app starts: the body controller looked for this long after (1.1.8)
 const CHECK_FLASH = 15;             // a light's flash in the check: 150 ms (10 ms steps), as long as a beat's
 const CHECK_GAP_MS = 700;           // from one light to the next, so each can be seen
 // every light function the body controller has (strobe.js F), in the grid's order
@@ -102,6 +103,8 @@ function exteriorLights(ctx, car, bg, changed, opts) {
     const o = opts || {};
     const now = o.now || Date.now;
     const every = o.setInterval || setInterval;
+    const later = o.setTimeout || setTimeout;
+    const atStartMs = o.atStartMs != null ? o.atStartMs : AT_START_MS;
     const P = Presets;
     const repaint = () => { if (changed) changed(); };
     const armed = () => settings.get('extArm') === 'on';
@@ -179,6 +182,7 @@ function exteriorLights(ctx, car, bg, changed, opts) {
     }
     const shown = () => !o.shown || o.shown() === true;
     const ticker = every(() => {
+        if (armed() && shown() && !lamps && !starting) start();      // the page opened during the start's wait: look now
         if (armed() && (shown() || (lamps && lamps.running))) check().then(() => { if (lamps && lamps.running && gate('sequence')) lamps.stop(); repaint(); });
     }, CHECK_MS);
     if (ticker && ticker.unref) ticker.unref();
@@ -219,6 +223,7 @@ function exteriorLights(ctx, car, bg, changed, opts) {
         finally { finding = false; repaint(); }
     }
     function play() {
+        if (!lamps && !starting && armed()) start();      // pressed before the start's look-up: it goes now
         if (!lamps || finding || lamps.kind !== 'fn' || gate() || carWhy() || lamps.running) return Promise.resolve(null);
         const p = presets[slot], ok = usable();
         // only the lights this car takes (or every G42 has, before the check): no other is ever sent
@@ -362,7 +367,10 @@ function exteriorLights(ctx, car, bg, changed, opts) {
         }
     }
     if (ctx.onPanic) ctx.onPanic((on) => { panicked = !!on; if (panicked && lamps) lamps.stop(); repaint(); });
-    if (armed()) start();
+    // switched on when the app starts: the body controller looked for AT_START_MS on, after the ambient light's first
+    // writes, the engine unit and the light table (230i 1.1.8); switching it on, Play or the stalk look for it at once
+    if (armed() && atStartMs > 0) later(() => { if (armed()) start(); }, atStartMs);
+    else if (armed()) start();
 
     /** Why this car can't play a sequence (null: it can, or not known yet). */
     function carWhy() {
@@ -389,7 +397,7 @@ function exteriorLights(ctx, car, bg, changed, opts) {
             repaint();
             return null;
         },
-        lookAgain: () => look(),
+        lookAgain: () => (lamps || !armed() ? look() : start()),
         /** Stalk start on or off (its checks are Play's, the page aside). */
         setStalk(on) { settings.set('extLever', !!on); if (stalkOn()) watchStalk(); else unwatchStalk(); repaint(); },
         stalkRead: (on) => stalkRead(on),
@@ -448,4 +456,4 @@ function exteriorLights(ctx, car, bg, changed, opts) {
 /** The Exterior page (mc_extview.js), drawn from x.view(), its presses going back to x. */
 function drawExterior(cv, t, x, G, draw) { return (draw || drawExteriorPage)(cv, t, x.view(), x, G); }
 
-module.exports = { unisonTicks, exteriorLights, drawExterior, parkedNow, shortNote, FRESH_MS, PRESETS_FILE, LIGHTS_FILE, ALL, G42, G42_DEFAULTS };
+module.exports = { unisonTicks, exteriorLights, drawExterior, parkedNow, shortNote, FRESH_MS, AT_START_MS, PRESETS_FILE, LIGHTS_FILE, ALL, G42, G42_DEFAULTS };

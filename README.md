@@ -187,6 +187,12 @@ on a G42 (Ambient config's light functions are made for the G20 family's body mo
 
 ## Changes
 
+- **1.1.8:** a lighter load on the car's diagnostic link. The exhaust flap's hold still sends Open (or Close) again
+  every 15 s, since the engine unit lets go after about 20 s, but reads the flap back only after a change of mode and
+  then once a minute, not after every repeat. At the app's start the jobs on the link take turns: the ambient light's
+  first colour at once, the engine unit looked for 5 s later (then Open after start, if on), the light table read at
+  15 s, the body controller for the Exterior page at 25 s. A press on either page doesn't wait. The engine unit is no
+  longer looked for again (and the flap sent again) each time another part of the app sets up its own link.
 - **1.1.6:** Bo's Double flash as the Exterior page's second sequence: the left parking light and left turn signals
   flash twice, then the right's, round and round. The picture shows the mirror turn signals and the tail lights with
   the parking light. A beat's lights now flash in unison (the earlier ones lit longer, so all go dark together).
