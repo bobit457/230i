@@ -39,6 +39,7 @@ const { exteriorLights, drawExterior } = require('./mc_exterior');   // (its seq
 const tiles = require('./mc_tiles');           // the Home tiles' pictures, read from their files when first drawn
 const { healthSheet } = require('./mc_health'); // Settings > Health
 const { tripSheet } = require('./mc_trips');    // Settings > Trip summary (1.1.11)
+const { settingsPage } = require('./mc_settings');   // (1.1.14) 230i's own Settings page on iDrive 8
 const SL = require('./mc_shortlog');            // Settings > QR log: short
 
 const { W, H, TABS, P, RING, SLIDER } = M;
@@ -114,8 +115,8 @@ mgu.run({
         flapView = () => flap.view();
         // Settings: Health (the processor, memory and the last errors) and the short QR log, above the kit's own rows
         const logFile = require('path').join(ctx.dataDir || '.', ((ctx.spec && ctx.spec.id) || 'm230i_cabin') + '.log');
-        if (typeof ctx.settingsRow === 'function') {
-            ctx.settingsRow({label:'Cluster Performance',value:()=>performanceControl.status(),open:()=>{
+        // (1.1.14: the same rows on 230i's own Settings page, iDrive 8, mc_settings.js)
+        const APP_ROWS = [{label:'Cluster Performance',value:()=>performanceControl.status(),open:()=>{
                 const {cardSheet}=require('./kit/sheet');
                 const fmt=(v,n)=>typeof v==='number'?v.toFixed(n):'--';
                 return cardSheet({title:'Cluster Performance',heading:'Pit Wall gauges',subtitle:()=>performanceControl.status(),
@@ -124,16 +125,21 @@ mgu.run({
                     actions:()=>[{label:performanceControl.enabled()?'Turn off':'Enable while parked',primary:true,run:()=>{
                         performanceControl.toggle(!!ui&&typeof ui.isVisible==='function'&&ui.isVisible('MAIN')===true);
                     }}]});
-            }});
-            ctx.settingsRow({ label: 'Health', value: 'Processor, memory, last errors', open: () => healthSheet({ file: logFile }) });
-            if (bg.trips) ctx.settingsRow({ label: 'Trip summary', value: 'Modes, exhaust flap, time and distance a drive', open: () => tripSheet(bg.trips, { units }) });
-            ctx.settingsRow({ label: 'QR log: short', value: 'Errors and key events, 1 or 2 pages', open: () => {
-                const Q = require('./kit/qrlog');
-                return Q.qrLogSheet({ file: logFile, app: ctx.spec && ctx.spec.id, version: ctx.spec && ctx.spec.version, title: 'QR log: short',
-                    text: () => SL.short(Q.logText(logFile)),
-                    help: ['Errors and key events only.', 'Photograph every page, as with', 'the full QR log below.'] });
-            } });
-        }
+            }},
+            { label: 'Health', value: 'Processor, memory, last errors', open: () => healthSheet({ file: logFile }) }];
+        if (bg.trips) APP_ROWS.push({ label: 'Trip summary', value: 'Modes, exhaust flap, time and distance a drive', open: () => tripSheet(bg.trips, { units }) });
+        APP_ROWS.push({ label: 'QR log: short', value: 'Errors and key events, 1 or 2 pages', open: () => {
+            const Q = require('./kit/qrlog');
+            return Q.qrLogSheet({ file: logFile, app: ctx.spec && ctx.spec.id, version: ctx.spec && ctx.spec.version, title: 'QR log: short',
+                text: () => SL.short(Q.logText(logFile)),
+                help: ['Errors and key events only.', 'Photograph every page, as with', 'the full QR log below.'] });
+        } });
+        if (typeof ctx.settingsRow === 'function') APP_ROWS.forEach((r) => ctx.settingsRow(r));
+        // the kit's own rows, as its Settings have them: the full QR log and Settings history open the kit's screens,
+        // Stop all is pressed twice there and here
+        const KIT_ROWS = () => [].concat(typeof ctx.kitFirstRows === 'function' ? ctx.kitFirstRows() : [],
+            [{ label: 'QR log', value: 'The app\'s whole log as codes to photograph', open: () => require('./kit/qrlog').qrLogSheet({ file: logFile, app: ctx.spec && ctx.spec.id, version: ctx.spec && ctx.spec.version }) }],
+            typeof ctx.kitRows === 'function' ? ctx.kitRows() : []).map((r) => Object.assign({ kit: true }, r));
         // the outside lights' sequencer (mc_exterior.js): nothing goes to the car until it is switched on on its page
         const onScreen = () => !ui || typeof ui.isVisible !== 'function' || (ui.isVisible('MAIN') === true && (typeof ui.hasFocus !== 'function' || ui.hasFocus('MAIN') === true));
         // (made once Home's first frame is out, 1.1.11: the app opens on Home first, the sequencer's part comes after;
@@ -148,6 +154,22 @@ mgu.run({
         const on = () => bg.owner() && !!eng();
         const redraw = () => { dirty = true; if (bg.active) bg.active(); return render(); };
         const rounded = (v) => (G.isNum(v) ? Math.round(v) : null);
+
+        // ---- Settings (iDrive 8): 230i's own page and the pages its rows open (mc_settings.js) ----
+        let sheet = null;                   // the page a Settings row opened (P.sheet)
+        const SP = settingsPage(ctx, {
+            rows: () => APP_ROWS, kit: KIT_ROWS, redraw: () => redraw(),
+            page: (what) => { if (what === 'settings') { sheet = null; page = P.settings; } return redraw(); },
+            open: (r) => {
+                let sh = null;
+                try { sh = r.open ? r.open() : null; } catch (e) { log.warn('settings row ' + r.label + ': ' + ((e && e.message) || e)); }
+                if (!sh) return redraw();                   // (Stop all: pressed, its words change)
+                // the kit's own pages on the kit's screen (its Settings, the sheet in their place); 230i's full screen
+                if (r.kit) { if (typeof ctx.sheet === 'function' && ctx.sheet(sh)) return null; sheet = sh; page = P.sheet; return redraw(); }
+                sheet = sh; page = P.sheet;
+                return redraw();
+            },
+        });
 
         // ---- the look (the engine's control.js keeps it in the settings) ----
         const look = () => (eng() ? eng().control.look() : { kind: 'solid', upper: { rgb: [30, 170, 255], bright: 80 }, lower: { rgb: [30, 170, 255], bright: 80 }, speed: 2 });
@@ -426,7 +448,7 @@ mgu.run({
             text(cv, '230i', L + margin + 78, top + 48, 42, t.text, { font: 'bold' });
             text(cv, 'M Edition', L + margin + 80, top + 80, 22, t.dim);
             // top right: Settings (the header's Settings tab, which Home has not), then Bo's cluster photo album switch (PR #2)
-            const setOn = !!(cv.own && R.free && typeof ctx.openSettings === 'function');
+            const setOn = !!(cv.own && R.free);             // (1.1.14: opens 230i's own Settings)
             const sw0 = setOn ? 220 : 0, aw = 560, ax = R.x1 - margin - aw - (setOn ? sw0 + 20 : 0);
             if (wall) cv.roundRect(ax - 6, top, aw + 12, 62, 31, withAlpha('#060b16', 0.72));   // dark behind it: it reads on the grey
             G.button(cv, t, ax, top + 6, aw, 50, albumControl.enabled() ? 'Cluster Photo Album: On' : 'Cluster Photo Album: Off', () => { albumControl.toggle(page === P.home && !!ui && typeof ui.isVisible === 'function' &&
@@ -436,7 +458,7 @@ mgu.run({
             if (setOn) {
                 const sx = R.x1 - margin - sw0;
                 if (wall) cv.roundRect(sx - 6, top, sw0 + 12, 62, 31, withAlpha('#060b16', 0.72));
-                G.button(cv, t, sx, top + 6, sw0, 50, 'Settings', () => { ctx.openSettings(); }, { key: 'home-settings' });
+                G.button(cv, t, sx, top + 6, sw0, 50, 'Settings', () => { sheet = null; openPage(P.settings); return redraw(); }, { key: 'home-settings' });
             }
             // the tiles: as many as fit across, each its picture (the name is in the art) with its line under it, in the
             // middle of the room under the top row
@@ -525,12 +547,14 @@ mgu.run({
         // ---- the Exterior page: Ambient config's sequencer (mc_exterior.js), off until switched on here ----
         const drawExt = (cv, t) => { drawExterior(cv, t, makeExt(), G); lightsPart(cv, t, 1360, 200); };   // top right of the car's panel
 
-        const PAGES = [drawHome, drawLight, drawModes, drawDrive, drawCar, drawTrips, drawExhaust, drawExt];
+        const drawSettings = (cv, t) => SP.draw(cv, t, G);
+        const drawSheetPage = (cv, t) => { if (sheet) SP.drawSheet(cv, t, G, sheet); else { page = P.settings; SP.draw(cv, t, G); } };
+        const PAGES = [drawHome, drawLight, drawModes, drawDrive, drawCar, drawTrips, drawExhaust, drawExt, drawSettings, drawSheetPage];
         let loggedPage = -1;                // the page shown, in the log when it changes (1.1.11: which page a drive had)
         // the side menu (iDrive 8): each page of the tab row, then Settings where the kit can open them
         const RAIL_ITEMS = M.TAB_BAR.map((label, i) => ({ label, key: label.toLowerCase(), page: i }));
         const openRail = (it) => {
-            if (it.settings) { if (typeof ctx.openSettings === 'function') ctx.openSettings(); return null; }
+            if (it.settings) { sheet = null; page = P.settings; return redraw(); }     // (1.1.14: 230i's own Settings)
             openPage(it.page);
             return redraw();
         };
@@ -545,13 +569,13 @@ mgu.run({
             } else {
                 // iDrive 8: the whole screen, the side menu at its left and the page scaled up into the rest (no kit
                 // header: bare, as Home); elsewhere the page as it is, under the kit's tab row
-                const R = M.shownRect(cv.place), m = PW.layout(R);
+                const R = M.shownRect(cv.place), m = PW.layout(R, cv.place);
                 if (m) {
-                    const setOn = !!(cv.own && typeof ctx.openSettings === 'function');
-                    const items = setOn ? RAIL_ITEMS.concat([{ label: 'Settings', key: 'settings', settings: true }]) : RAIL_ITEMS;
+                    const items = RAIL_ITEMS.concat([{ label: 'Settings', key: 'settings', settings: true }]);
                     PW.rail(cv, R, page, { items, sel: M.tabOf(page), open: openRail, badge: badges[0] ? 'Demo' : '', KG });
                 }
                 view = m;
+                if (!m && (page === P.settings || page === P.sheet)) { page = P.home; return render(); }
                 G = PG;
                 try { PAGES[page](PW.mapped(cv, m, pwFonts ? PW.FONTS : null), t); } finally { G = KG; }
             }

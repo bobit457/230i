@@ -37,11 +37,11 @@ function ago(day, time, now) {
 /** What the page shows, worked out from the last sample and the log: { cards: [{ title, big, small, tone }], errors, hidden } */
 function view(st, now) {
     const s = st.s || {}, measuring = !s || s.cpuSince !== 'last';
-    const memLow = s.memFree !== null && s.memTotal ? s.memFree / s.memTotal < 0.1 : false;
+    const memLow = s.memFree != null && s.memTotal ? s.memFree / s.memTotal < 0.1 : false;
     const cards = [
         { title: 'Head unit processor', big: measuring ? 'Measuring...' : pct(s.cpu), tone: !measuring && s.cpu >= 85 ? 'warn' : null,
             small: [s.cores ? s.cores + ' cores' : null, s.load ? 'load ' + s.load : null].filter(Boolean).join(', ') || 'No reading' },
-        { title: 'Head unit memory', big: s.memFree === null ? '--' : commas(s.memFree) + ' MB free', tone: memLow ? 'warn' : null,
+        { title: 'Head unit memory', big: s.memFree == null ? '--' : commas(s.memFree) + ' MB free', tone: memLow ? 'warn' : null,
             small: s.memTotal ? 'of ' + commas(s.memTotal) + ' MB' : 'No reading' },
         { title: '230i', big: s.rss === null || s.rss === undefined ? '--' : commas(s.rss) + ' MB', tone: s.rss >= 140 ? 'warn' : null,
             small: s.app === null || s.app === undefined ? 'processor: measuring...' : 'processor ' + pct(s.app) + ' of one core' },

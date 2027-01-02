@@ -4,6 +4,7 @@
 // The car and the light engine are the test harness's stand-ins. The kit's header and bar are not drawn (the software
 // path leaves them out; the pages here ask for none).
 //   node tests/preview_id8.js <out dir> [page ...]      pages: lights-off lights modes drive car trips exhaust exhaust-armed exterior
+//                                                        settings settings-values settings-2 settings-health settings-trips settings-qrshort settings-cluster
 const fs = require('fs');
 const path = require('path');
 const H = require('./harness');
@@ -64,10 +65,18 @@ const SHOTS = [
     ['exhaust', {}, 6],
     ['exhaust-armed', { flapArmed: true }, 6],
     ['exterior', {}, 7],
+    // (1.1.14) Settings and the pages its rows open
+    ['settings', {}, 1, ['rail-settings']],
+    ['settings-values', {}, 1, ['rail-settings', 'set-units']],
+    ['settings-2', {}, 1, ['rail-settings', 'set-next']],
+    ['settings-health', {}, 1, ['rail-settings', 'set-next', 'page-health']],
+    ['settings-trips', { drives }, 1, ['rail-settings', 'set-next', 'page-trip-summary']],
+    ['settings-qrshort', {}, 1, ['rail-settings', 'set-next', 'page-qr-log-short']],
+    ['settings-cluster', {}, 1, ['rail-settings', 'set-next', 'page-cluster-performance']],
 ];
 (async () => {
     fs.mkdirSync(out, { recursive: true });
-    for (const [name, o, tab] of SHOTS) {
+    for (const [name, o, tab, go] of SHOTS) {
         if (only.length && only.indexOf(name) < 0) continue;
         let shot = null;
         const real = {
@@ -82,6 +91,34 @@ const SHOTS = [
             h.handlers['de.bmw.infotainment.vehicle.TPMS'].statusTargetTyrePressure({ targetPressureTyreFLH: 240, targetPressureTyreFRH: 240, targetPressureTyreRLH: 240, targetPressureTyreRRH: 240 });
             await h.settle(520);
         }
+        if (name === 'settings-trips' && h.bg && h.bg.trips) {
+            // two drives, played through a trip log of its own with its clock moved on (the log keeps what it is told)
+            let t = Date.now() - 3 * 3600000;
+            const T = require(path.join(__dirname, '..', 'apps', 'm230i_cabin', 'mc_trips')).trips({ now: () => t, drive: () => ({ at: t - 60000, s: { km: 24.6, vMax: 112 } }) });
+            [[['comfort', 9], ['sport', 14, true], ['comfort', 4]], [['eco', 18], ['comfort', 7]]].forEach((drive) => {
+                T.state(8);
+                drive.forEach(([m, min, open]) => {
+                    T.mode(m);
+                    if (open) T.flap({ armed: true, flap: 'OPEN' });
+                    t += min * 60000;
+                    if (open) T.flap({ armed: true, flap: 'CLOSED' });
+                });
+                T.state(12); t += 40 * 60000;
+            });
+            h.bg.trips = T;
+        }
+        if (name === 'settings-qrshort' || name === 'settings-health') {
+            // a log with some warnings and errors, as the kit writes it, so the code is a full one
+            const T0 = Date.now() - 1500000, L = [], at = (sec, lvl, msg) => L.push(new Date(T0 + sec * 1000).toISOString() + ' ' + lvl + ' ' + msg);
+            at(0, 'INFO', 'starting m230i_cabin ' + (h.ctx.spec && h.ctx.spec.version) + ' (node up 2630 ms)');
+            for (let i = 0; i < 40; i++) {
+                at(10 + i * 30, 'INFO', 'mode OPEN -> accepted=true confirmed=UNKNOWN (DME accepted)');
+                if (i % 3 === 0) at(12 + i * 30, 'WARN', 'exhaust: read-back ' + i + ' gave no answer in 1500 ms (the DME was busy), tried again');
+                if (i % 7 === 0) at(14 + i * 30, 'ERROR', 'lights: write bus 1 NAD ' + (i % 4) + ' -> 7f 2e 22 (conditions not correct), ' + (200 + i) + ' ms');
+            }
+            fs.writeFileSync(path.join(h.ctx.dataDir, ((h.ctx.spec && h.ctx.spec.id) || 'm230i_cabin') + '.log'), L.join('\n') + '\n');
+        }
+        for (const k of go || []) { await h.frame(); await h.press(k); await h.settle(2); }
         await h.frame();
         const t0 = Date.now(), pic = picture(shot);
         fs.writeFileSync(path.join(out, name + '.png'), pic.png(6));

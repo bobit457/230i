@@ -11,6 +11,8 @@ Head unit only. Nothing here draws on the instrument cluster or touches a safety
 
 ![Drive on the iDrive 8 screen, in the Pit Wall look](screenshots/idrive8-drive.png)
 
+![Settings on the iDrive 8 screen, in the Pit Wall look](screenshots/idrive8-settings.png)
+
 ## The Pit Wall look (the pages behind Home)
 
 - **The whole screen on iDrive 8:** no kit header bar and no black sides. A menu of the pages runs down the left
@@ -21,7 +23,13 @@ Head unit only. Nothing here draws on the instrument cluster or touches a safety
   buttons and choices, a fine-ticked rev dial with a red zone from the redline, thin bars on a scale, a framed gear.
 - **Light to draw:** what stays the same (the panels, the dial's scale, the bars' scales, the menu) is drawn once into
   a layer the renderer keeps, as the kit does with its own panels; a Drive frame records fewer drawing words than 1.1.11.
-- Home, its background and the Settings screens (the kit's) are as they were. `apps/m230i_cabin/mc_pitwall.js` has it
+- **Settings too (1.1.14):** on iDrive 8 the side menu's **Settings** (and Home's Settings button) open 230i's own
+  Settings page across the whole screen: the settings six at a time on the left (a switch turns with a tap; a choice
+  opens its values on the right), and on the right the pages: **Cluster Performance**, **Health**, **Trip summary**, **QR log: short**, the
+  kit's **Stop all**, **QR log** and **Settings history**. Cluster Performance, Health, Trip summary and the short QR log open in the Pit
+  Wall look with the side menu; the full QR log and Settings history open on the kit's own screen (`mc_settings.js`).
+  On iDrive 7 the kit's Settings are as they were.
+- Home and its background are as they were. `apps/m230i_cabin/mc_pitwall.js` has it
   all; the fonts are `apps/m230i_cabin/pitwall/` (made with `tools/make-pitwall-fonts.py`, packed by the build).
 
 ## Pages
@@ -123,6 +131,9 @@ Flashing lights are only for use on private property; on a public road they are 
 
 ## Health and the log (Settings)
 
+On iDrive 8 these are on the right of 230i's own Settings page (see The Pit Wall look); elsewhere at the bottom of the kit's Settings.
+
+
 - **Health:** the head unit's processor (all cores, over the last few seconds) and free memory, 230i's own processor
   share and memory, all apps' memory together, and the last few warnings and errors in plain words with how long ago.
   BMW's usual harmless start-up messages are counted, not listed. It reads every 2 s while open (`mc_health.js`).
@@ -134,7 +145,7 @@ Flashing lights are only for use on private property; on a public road they are 
   is polled: the app notes the car's state, the driving mode and the flap as it already hears them, and writes one
   small file when the drive ends (`trip_summary.json`, the newest 20; a drive under a minute is not kept;
   `mc_trips.js`).
-- **QR log:** the kit's full log, as before.
+- **QR log:** the kit's full log, as before, on the kit's own screen.
 
 
 Once a minute the log gets a line with the head unit's processor and memory use, for example
@@ -228,7 +239,7 @@ node tests/preview_id8.js screenshots       # pictures of the pages as iDrive 8 
 
 ## Checked here and still needs the car
 
-Checked: the tests above pass (model 314, screens 78,672, exhaust 81, exterior 25, health 35, trips 37 and static 573 checks), the
+Checked: the tests above pass (model 314, screens 78,687, exhaust 81, exterior 25, health 35, trips 37 and static 580 checks), the
 kit's own runtime tests pass with its three marked changes, and every page renders with the kit's own drawing (`screenshots/`,
 `tests/preview_id8.js`), placed in the iDrive 8 screen (2880 × 960, app area 0,76 2880 × 764).
 
@@ -237,6 +248,13 @@ on a G42 (Ambient config's light functions are made for the G20 family's body mo
 
 ## Changes
 
+- **1.1.14:** **Settings in the Pit Wall look** on iDrive 8 (see above): 230i's own Settings page fills the screen
+  beside the side menu, the settings a page at a time with their values on the right, and Health, Trip summary and
+  QR log: short open in the same look (square buttons, no black sides, no kit header). The full QR log and Settings
+  history stay on the kit's screen. Health shows "--" in place of "NaN MB free" when the memory can't be read.
+  `tests/preview_id8.js` draws the Settings pages too.
+- **1.1.13:** Bo's own change (pull request #5): the optional live boost and horsepower gauges for the cluster, with
+  their **Cluster Performance** row in Settings.
 - **1.1.12:** **The Pit Wall look** for every page behind Home (see above): the whole iDrive 8 screen, a side menu in
   place of the kit's tab row, Barlow Semi Condensed lettering, the app's own panels, buttons, choices, rev dial, bars
   and gear, the still parts drawn once into layers. On the Tyre pressure panel the names no longer run into its

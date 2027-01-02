@@ -16,7 +16,7 @@ const EventEmitter = require('events');
 
 const APP = path.join(__dirname, '..', 'apps', 'm230i_cabin');
 const FONTS = path.join(__dirname, '..', 'kit', 'runtime', 'fonts');
-const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exterior.js', 'mc_extview.js', 'mc_health.js', 'mc_shortlog.js', 'mc_trips.js', 'mc_pitwall.js', 'cluster_performance_data.js', 'cluster_performance.js', 'cluster_performance_view.js'];
+const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exterior.js', 'mc_extview.js', 'mc_health.js', 'mc_shortlog.js', 'mc_trips.js', 'mc_pitwall.js', 'mc_settings.js', 'cluster_performance_data.js', 'cluster_performance.js', 'cluster_performance_view.js'];
 // the Pit Wall look's own atlases (mc_pitwall.js), beside the kit's
 const PITWALL = path.join(APP, 'pitwall');
 // Ambient config's sequence helpers: pure (no car), run for real so the Exterior page's grid is checked
@@ -288,19 +288,32 @@ function load(opts) {
     if (opts.real) {
         const KIT = path.join(__dirname, '..', 'kit', 'runtime');
         ['gauges', 'canvas', 'fonts', 'pack', 'i18n'].forEach((k) => { stubs['./kit/' + k] = require(path.join(KIT, k)); });
+        // (the Health page's numbers: this computer's own, read when the page draws)
+        stubs['./kit/appmem'] = require(path.join(KIT, 'appmem'));
+        const realStats = () => require(path.join(APP, 'mc_stats'));
+        stubs['./mc_stats'] = { stats: (...a) => realStats().stats(...a), sample: (...a) => realStats().sample(...a) };
     }
     // 230i's own files load for real; every other request from the app folder gets its stand-in
-    const origLoad = Module._load;
-    Module._load = function (request, parent, isMain) {
-        if (parent && parent.filename && path.dirname(parent.filename) === APP) {
-            if (stubs[request]) return stubs[request];
-            const base = path.basename(request) + (request.endsWith('.js') ? '' : '.js');
-            if (request.indexOf('./') === 0 && MINE.indexOf(base) < 0 && REAL.indexOf(base) < 0) throw new Error('unexpected require ' + request);
-        }
-        return origLoad.apply(this, arguments);
-    };
+    // the sheets' own pages draw with the kit's sheet helpers, which they require when they first draw
+    const KITR = path.join(__dirname, '..', 'kit', 'runtime');
+    ['sheet', 'qrlog'].forEach((k) => { if (!stubs['./kit/' + k]) stubs['./kit/' + k] = require(path.join(KITR, k)); });
+    // the hook stays on, for requires made while drawing; each harness points it at its own stand-ins
+    if (!Module.__mcHook) {
+        const origLoad = Module._load;
+        Module.__mcHook = { stubs: {} };
+        Module._load = function (request, parent, isMain) {
+            if (parent && parent.filename && path.dirname(parent.filename) === APP) {
+                const st = Module.__mcHook.stubs;
+                if (st[request]) return st[request];
+                const base = path.basename(request) + (request.endsWith('.js') ? '' : '.js');
+                if (request.indexOf('./') === 0 && MINE.indexOf(base) < 0 && REAL.indexOf(base) < 0) throw new Error('unexpected require ' + request);
+            }
+            return origLoad.apply(this, arguments);
+        };
+    }
+    Module.__mcHook.stubs = stubs;
     MINE.concat(REAL).forEach((f) => { delete require.cache[path.join(APP, f)]; });
-    try { require(path.join(APP, 'main.js')); } finally { Module._load = origLoad; }
+    require(path.join(APP, 'main.js'));
 
     // ---- the kit's ctx ----
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcabin-'));
@@ -328,6 +341,10 @@ function load(opts) {
         onPanic: (fn) => { panicFns.push(fn); },
         settingsRow: (row) => { (h.rows = h.rows || []).push(row); },
         openSettings: () => { calls.openSettings = (calls.openSettings || 0) + 1; return true; },
+        // the kit's own rows (kitpages.js kitRows): Stop all pressed twice, Settings history; sheet() shows a kit page
+        kitFirstRows: () => [{ label: 'Stop all', value: () => (calls.stopPressed ? 'Press again to stop every app' : 'Stops every app\'s work on the car'), open: () => { calls.stopPressed = (calls.stopPressed || 0) + 1; return null; } }],
+        kitRows: () => [{ label: 'Settings history', value: '0 changes kept', open: () => ({ draw: () => [], title: 'Settings history' }) }],
+        sheet: (sh) => { (calls.kitSheets = calls.kitSheets || []).push(sh); return !opts.noKitSheet; },
     };
     h.ctx = ctx;
     h.power = (on) => power && power(on);

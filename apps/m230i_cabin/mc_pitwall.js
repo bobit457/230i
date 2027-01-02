@@ -83,11 +83,13 @@ function fonts(log) {
 
 /* ---------------- where the page goes ---------------- */
 /** On iDrive 8 (R.free: the page draws up through the header row): the side menu at the left, the page scaled up into the rest. */
-function layout(R) {
+function layout(R, place) {
     if (!R || !R.free) return null;
     const cx0 = R.x0 + RAIL + 14, cx1 = R.x1 - 14, cy0 = R.top + 10, cy1 = 516;
     const sw = SRC.x1 - SRC.x0, sh = SRC.y1 - SRC.y0, s = Math.min((cx1 - cx0) / sw, (cy1 - cy0) / sh);
-    return { s, ox: cx0 + ((cx1 - cx0) - sw * s) / 2 - SRC.x0 * s, oy: cy0 - SRC.y0 * s, rail: RAIL };
+    // (on whole screen pixels where the placement is known: a QR code's modules stay sharp)
+    const k = place && place.scale > 0 ? place.scale : 0, snap = (v) => (k ? Math.round(v * k) / k : v);
+    return { s, ox: snap(cx0 + ((cx1 - cx0) - sw * s) / 2 - SRC.x0 * s), oy: snap(cy0 - SRC.y0 * s), rail: RAIL };
 }
 /** A touch at page x, y back into the page's own coordinates (the inverse of m). */
 const unmap = (m, x, y) => (m ? [(x - m.ox) / m.s, (y - m.oy) / m.s] : [x, y]);
@@ -124,12 +126,15 @@ function mapped(cv, m, fontMap) {
         textWidth: (str, size, o) => cv.textWidth(str, size * s, O(o)) / s,
         target: (x, y, w, h, run, key, r) => cv.target(X(x), Y(y), L(w), L(h), run, key, r == null ? r : L(r)),
         noteWidget: cv.noteWidget ? (kind, info) => cv.noteWidget(kind, info) : undefined,
+        clear: () => undefined,              // (a sheet drawn on a page clears its background: the page has it already)
         __pw: { cv, m: m || null, fontMap: fontMap || null },     // (cached: a layer drawn at the screen's scale)
     };
     if (typeof Proxy !== 'function') return cv;
     return new Proxy(cv, {
         get(tg, p) {
             if (Object.prototype.hasOwnProperty.call(own, p)) return own[p];
+            // screen pixels a page pixel (a QR code's modules on whole pixels: qrlog.js)
+            if (p === 'textScale') return (tg.textScale || 1) * s;
             const v = tg[p];
             return typeof v === 'function' ? v.bind(tg) : v;
         },

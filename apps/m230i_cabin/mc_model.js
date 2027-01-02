@@ -5,12 +5,13 @@
  * (tests/test_model.js).
  */
 const W = 1600, H = 520;
-const TABS = ['Home', 'Light', 'Modes', 'Drive', 'Car', 'Trips', 'Exhaust', 'Exterior'];
-const P = { home: 0, light: 1, modes: 2, drive: 3, car: 4, trips: 5, exhaust: 6, exterior: 7 };
+// (1.1.14) Settings and a page it opens (Health, Trip summary, QR log: short): 230i's own on iDrive 8 (mc_settings.js)
+const TABS = ['Home', 'Light', 'Modes', 'Drive', 'Car', 'Trips', 'Exhaust', 'Exterior', 'Settings', 'Settings page'];
+const P = { home: 0, light: 1, modes: 2, drive: 3, car: 4, trips: 5, exhaust: 6, exterior: 7, settings: 8, sheet: 9 };
 // the header's tabs (1.1.9): the pages but Exterior, which is the second part of Lights (Interior | Exterior on both)
 const TAB_BAR = ['Home', 'Lights', 'Modes', 'Drive', 'Car', 'Trips', 'Exhaust'];
 /** The tab lit for a page: Lights for both its parts. */
-const tabOf = (page) => (page === P.exterior ? P.light : page);
+const tabOf = (page) => (page === P.exterior ? P.light : page === P.settings || page === P.sheet ? TAB_BAR.length : page);
 
 // the colours offered as swatches: BMW M's three, then the usual cabin colours (LED-friendly: fully saturated)
 const SWATCHES = [
@@ -179,7 +180,7 @@ function nextDraw(st) {
     }
     if (st.dirty || (st.page === P.home && st.wide)) return true;
     const due = (ms) => (since >= ms ? true : Math.min(IDLE_LOOK_MS, ms - since));
-    if (st.page === P.car || st.page === P.trips) return due(st.carMs);
+    if (st.page === P.car || st.page === P.trips || st.page === P.sheet) return due(st.carMs);   // (P.sheet: Health samples every 2 s)
     if (st.page === P.light && st.moves) return due(st.moveMs);
     if (st.page === P.exterior) return due(st.extMs);
     return IDLE_LOOK_MS;
