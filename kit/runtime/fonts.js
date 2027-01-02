@@ -10,11 +10,15 @@ const zlib = require('zlib');
 const DIR = path.join(__dirname, 'fonts');
 const families = Object.create(null);
 
+// (230i) atlases an app brings itself (its own look's fonts): name -> load() giving the same object as a fonts/*.json file
+const provided = Object.create(null);   // (230i
+/** (230i) provide(name, load): the family name reads from load() (called once, when first drawn) instead of fonts/. */
+function provide(name, load) { provided[name] = load; delete families[name]; }   // (230i
 function family(name) {
     if (families[name] !== undefined) return families[name];
     let fam = null;
     try {
-        const j = JSON.parse(fs.readFileSync(path.join(DIR, name + '.json'), 'utf8'));
+        const j = provided[name] ? provided[name]() : JSON.parse(fs.readFileSync(path.join(DIR, name + '.json'), 'utf8'));   // (230i: an app's own atlas, provide)
         fam = j.sizes.map((s) => ({
             size: s.size, ascent: s.ascent, descent: s.descent, atlasW: s.atlasW, atlasH: s.atlasH,
             glyphs: s.glyphs, _alpha: s.alpha, alpha: null, family: name, cacheKey: j.cacheKey || '',
@@ -91,4 +95,4 @@ function measure(f, s) {
     return w;
 }
 
-module.exports = { get, has, measure, piece, PIECE_H };
+module.exports = { get, has, measure, piece, PIECE_H, provide };   // (230i: provide)

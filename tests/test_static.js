@@ -164,7 +164,7 @@ const walk = (d, out) => { fs.readdirSync(d).forEach((n) => { const p = path.joi
 const kitFiles = walk(path.join(ROOT, 'kit'), []);
 // 1.1.9: two kit files carry 230i's own small change (a page with no header on iDrive 8, and ctx.openSettings for Home's
 // Settings button); every line they add or change is marked "(230i", and taking those out gives upstream's lines back
-const KIT_OWN = ['kit/runtime/display.js', 'kit/runtime/mgu.js'];
+const KIT_OWN = ['kit/runtime/display.js', 'kit/runtime/mgu.js', 'kit/runtime/fonts.js'];   // (fonts.js: provide, the Pit Wall look's own atlases)
 let same = 0;
 kitFiles.forEach((p) => {
     const rel = path.relative(ROOT, p).split(path.sep).join('/');
@@ -182,7 +182,14 @@ ok(same === kitFiles.length - KIT_OWN.length && same > 50, 'every other kit file
 const png = fs.readFileSync(path.join(APP, 'icon.png'));
 ok(png.slice(1, 4).toString() === 'PNG' && png.readUInt32BE(16) === 140 && png.readUInt32BE(20) === 140 && png.length <= 128 * 1024, 'icon.png 140 x 140, under 128 KiB');
 // only .js, the manifest, the icon and the licence in the app folder (the build packs folders and other files too)
-fs.readdirSync(APP).forEach((n) => ok(/\.js$/.test(n) || /^cluster-photo-\d+\.pics$/.test(n) || /^home-tile-[a-z]+\.pics$/.test(n) || ['app.json', 'icon.png', 'LICENSE', 'NOTICE'].indexOf(n) >= 0, 'nothing stray in the app folder: ' + n));
+fs.readdirSync(APP).forEach((n) => ok(/\.js$/.test(n) || /^cluster-photo-\d+\.pics$/.test(n) || /^home-tile-[a-z]+\.pics$/.test(n) || ['app.json', 'icon.png', 'LICENSE', 'NOTICE', 'pitwall'].indexOf(n) >= 0, 'nothing stray in the app folder: ' + n));
+// the Pit Wall look's atlases (packed by the build into pitwall.pack): its four families, in the kit's format, and Barlow's licence
+const PWD = path.join(APP, 'pitwall');
+ok(fs.readdirSync(PWD).sort().join() === 'OFL-Barlow.txt,pw_bold.json,pw_gear.json,pw_label.json,pw_num.json', 'pitwall/: the four atlases and the licence');
+['pw_label', 'pw_bold', 'pw_num', 'pw_gear'].forEach((f) => {
+    const j = JSON.parse(read(path.join(PWD, f + '.json')));
+    ok(j.family === f && j.sizes.length && j.sizes.every((z) => z.atlasW === 1024 && z.atlasH > 0 && z.atlasH <= 1024 && z.glyphs['48'] && typeof z.alpha === 'string'), f + ': atlases in the kit\'s format, each 1024 wide and short');
+});
 ok(!fs.readdirSync(APP).some((n) => n === 'app.js'), 'no app.js of its own (main.js becomes it)');
 
 console.log((fails ? 'FAILED ' : 'ok ') + (checks - fails) + '/' + checks + ' checks (static)');

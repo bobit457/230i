@@ -41,7 +41,8 @@ function layoutOk(h, what) {
         }
     }
 }
-const hasText = (h, re) => h.last.texts.some((t) => re.test(t.s));
+// (case aside: the Pit Wall look writes its titles, labels and buttons in capitals)
+const hasText = (h, re) => { const r = new RegExp(re.source, re.flags.indexOf('i') < 0 ? re.flags + 'i' : re.flags); return h.last.texts.some((t) => r.test(t.s)); };
 const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // the Exhaust page's flap state
 
 (async () => {
@@ -402,7 +403,32 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
         ok(album && setb && setb.x + setb.w <= R.x1 && setb.x + setb.w > 1600 && album.x + album.w < setb.x, 'Home, iDrive 8: Settings at the right edge, the photo album switch beside it');
         await h.tab(3);
         await h.frame();
-        ok(!!h.calls.radial && !h.canvas.chrome.tabs.bare, 'the Drive page still draws as before, with the header');
+        // the inner pages on iDrive 8 (Pit Wall, mc_pitwall.js): the whole screen, no kit header, a side menu at the left
+        ok(!!h.calls.radial && h.canvas.chrome.tabs.bare === true && h.canvas.chrome.tabs.tabs.length === 0, 'Drive, iDrive 8: no kit header (bare)');
+        ok(h.canvas.rail && h.canvas.rail.items.join() === 'Home,Lights,Modes,Drive,Car,Trips,Exhaust,Settings' && h.canvas.rail.sel === 3,
+            'Drive, iDrive 8: the side menu, every page and Settings, Drive lit (' + JSON.stringify(h.canvas.rail) + ')');
+        const PW = require(path.join(H.APP, 'mc_pitwall')), m = PW.layout(R);
+        const ps = h.last.panels;
+        ok(ps.length === 3 && ps.every((q) => { const x0 = m.ox + m.s * q.x, x1 = m.ox + m.s * (q.x + q.w), y0 = m.oy + m.s * q.y, y1 = m.oy + m.s * (q.y + q.h);
+            return x0 >= R.x0 + PW.RAIL && x1 <= R.x1 && y0 >= R.top && y1 <= 520; }), 'Drive, iDrive 8: the panels right of the side menu, all on the screen');
+        const right = Math.max.apply(null, ps.map((q) => m.ox + m.s * (q.x + q.w))), left = Math.min.apply(null, ps.map((q) => m.ox + m.s * q.x));
+        const top = Math.min.apply(null, ps.map((q) => m.oy + m.s * q.y)), bottom = Math.max.apply(null, ps.map((q) => m.oy + m.s * (q.y + q.h)));
+        ok(right > R.x1 - 30 && left < R.x0 + PW.RAIL + 40 && top < R.top + 20 && bottom > 505, 'Drive, iDrive 8: the page fills the screen beside the menu (' + [left, right, top, bottom].map(Math.round).join() + ')');
+        ok(h.calls.fontsGiven && h.calls.fontsGiven.join() === 'pw_label,pw_bold,pw_num,pw_gear', 'the Pit Wall fonts handed to the kit (' + h.calls.fontsGiven + ')');
+        ok(h.last.texts.some((q) => q.font === 'pw_num') && !h.last.texts.some((q) => q.font === 'label' || q.font === 'num'), 'Drive, iDrive 8: in the Pit Wall lettering');
+        await h.press('rail-car');
+        await h.frame();
+        ok(h.last.panels.some((q) => q.title === 'Range and fuel') && h.canvas.rail.sel === 4, 'the side menu opens Car');
+        await h.press('rail-settings');
+        ok(h.calls.openSettings === 2, 'the side menu opens Settings');
+        await h.press('rail-home');
+        await h.frame();
+        ok(!h.canvas.rail && h.last.targets.some((x) => x.key === 'home-settings'), 'the side menu goes back Home');
+        await h.press('home-Lights');
+        await h.frame();
+        const tx = h.last.targets.find((x) => x.key === 'lights-exterior');
+        const bx = h.last.buttons.find((x) => x.key === 'lights-exterior');
+        ok(tx && bx && tx.x > R.x0 + PW.RAIL && Math.abs(tx.x - (m.ox + m.s * bx.x)) < 2 && Math.abs(tx.w - m.s * bx.w) < 2, 'Lights, iDrive 8: the buttons where they are drawn (scaled)');
         h.canvas.place = null; h.canvas.chrome = null;
     }
     // (1.1.11) the head unit on again after its sleep: the ambient writes wait for its link, then go on
@@ -434,6 +460,21 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
         const h = H.load();
         await h.started;
         ok(!!h.bg.trips && typeof h.bg.trips.state === 'function', 'trips: the background part keeps one');
+    }
+    {
+        // a finger on the colour ring where iDrive 8 draws it (scaled) picks the hue under it
+        const look = { kind: 'solid', upper: { rgb: [30, 170, 255], bright: 80 }, lower: { rgb: [30, 170, 255], bright: 80 }, speed: 2 };
+        const h = H.load({ settings: { lightsOwner: true, on: true, look }, lightState: 'ours' });
+        await h.started; await h.settle(5);
+        h.canvas.place = { x: 0, y: 76, w: 2880, h: 764, full: true, scale: 1.419, ox: 305, oy: 26 };
+        h.canvas.chrome = { tabs: null };
+        await h.tab(1); await h.frame();
+        const M = require(path.join(H.APP, 'mc_model')), PW = require(path.join(H.APP, 'mc_pitwall')), m = PW.layout(M.shownRect(h.canvas.place));
+        const mid = (M.RING.r + M.RING.R) / 2, n = h.calls.setLook.length;
+        h.touch(1, m.ox + m.s * (M.RING.cx + mid), m.oy + m.s * M.RING.cy);       // the ring's right: hue 90
+        h.touch(3, m.ox + m.s * (M.RING.cx + mid), m.oy + m.s * M.RING.cy);
+        const got = h.calls.setLook.slice(n).map((x) => x.upper && x.upper.rgb).filter(Boolean).pop();
+        ok(got && got[0] > 100 && got[1] > 200 && got[2] < 60, 'Lights, iDrive 8: the ring answers where it is drawn (' + JSON.stringify(got) + ')');
     }
     // the rows in Settings: Health and the short QR log (the kit's full one stays)
     {

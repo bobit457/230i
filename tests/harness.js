@@ -16,14 +16,19 @@ const EventEmitter = require('events');
 
 const APP = path.join(__dirname, '..', 'apps', 'm230i_cabin');
 const FONTS = path.join(__dirname, '..', 'kit', 'runtime', 'fonts');
-const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exterior.js', 'mc_extview.js', 'mc_health.js', 'mc_shortlog.js', 'mc_trips.js'];
+const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exterior.js', 'mc_extview.js', 'mc_health.js', 'mc_shortlog.js', 'mc_trips.js', 'mc_pitwall.js'];
+// the Pit Wall look's own atlases (mc_pitwall.js), beside the kit's
+const PITWALL = path.join(APP, 'pitwall');
 // Ambient config's sequence helpers: pure (no car), run for real so the Exterior page's grid is checked
 const REAL = ['presets.js', 'lever.js'];
 
 // ---- fonts, as data: which characters each size has, and their advances ----
 const fontCache = {};
 function family(name) {
-    if (!fontCache[name]) fontCache[name] = JSON.parse(fs.readFileSync(path.join(FONTS, name + '.json'), 'utf8')).sizes;
+    if (!fontCache[name]) {
+        const own = path.join(PITWALL, name + '.json');
+        fontCache[name] = JSON.parse(fs.readFileSync(fs.existsSync(own) ? own : path.join(FONTS, name + '.json'), 'utf8')).sizes;
+    }
     return fontCache[name];
 }
 function pick(name, size) {
@@ -47,7 +52,7 @@ function missing(s, size, font) {
 // ---- the recording canvas ----
 class Rec {
     constructor(w, h) { this.w = w; this.h = h; this.own = true; this.reset(); }
-    reset() { this.ops = 0; this.texts = []; this.targets = []; this.buttons = []; this.panels = []; this.tabs = null; return this; }
+    reset() { this.ops = 0; this.texts = []; this.targets = []; this.buttons = []; this.panels = []; this.tabs = null; this.rail = null; return this; }
     clear() { this.reset(); this.ops++; return this; }
     text(s, x, y, size, c, o) {
         this.ops++;
@@ -58,6 +63,17 @@ class Rec {
     }
     textWidth(s, size, o) { return measure(s, size, (o && o.font) || 'label'); }
     target(x, y, w, h, run, key) { this.targets.push({ x, y, w, h, run, key: String(key) }); return this; }
+    /** What a widget of the app's own (mc_pitwall.js) drew: kept as the kit stand-ins keep theirs. */
+    noteWidget(kind, info) {
+        const c = this.calls || {};
+        if (kind === 'panel') this.panels.push({ x: info.x, y: info.y, w: info.w, h: info.h, title: info.title });
+        else if (kind === 'button' || kind === 'segment') this.buttons.push(info);
+        else if (kind === 'radial') c.radial = info;
+        else if (kind === 'gear') c.gear = info;
+        else if (kind === 'bar') (c.bars = c.bars || []).push(info);
+        else if (kind === 'rail') this.rail = info;
+        if (this.draw) this.draw.push(['widget', kind, info]);
+    }
 }
 ['fillRect', 'gradientRect', 'roundRect', 'strokeRoundRect', 'card', 'rampRect', 'circle', 'arc', 'line', 'polyline', 'quad', 'fillUnder', 'blit', 'picture', 'image', 'fill']
     .forEach((m) => { Rec.prototype[m] = function () { this.ops++; if (this.draw) this.draw.push([m].concat(Array.prototype.slice.call(arguments))); return this; }; });
@@ -189,6 +205,10 @@ function load(opts) {
     const stubs = {
         './kit/mgu': { run: (impl) => { stubs._impl = impl; } },
         './kit/gauges': makeG(calls),
+        // the Pit Wall look's atlases: handed to the kit's fonts (recorded), read from the pack (here the folder)
+        './kit/fonts': { provide: (name) => { (calls.fontsGiven = calls.fontsGiven || []).push(name); } },
+        './kit/pack': { open: (dir) => ({ json: (f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) }) },
+        './kit/i18n': { t: (x) => String(x) },
         './kit/canvas': { withAlpha: (c, a) => String(c).slice(0, 7) + ('0' + Math.round(Math.max(0, Math.min(1, a)) * 255).toString(16)).slice(-2) },
         './kit/car': function Car() {
             if (!album) return { data: () => Object.assign({ rpm: null, speed: null, gLong: null, gLat: null, coolant: null, oil: null, gear: null, demo: false }, opts.car || {}) };
@@ -256,6 +276,11 @@ function load(opts) {
             };
         } },
     };
+    // opts.real (tests/preview_id8.js): the kit's own widgets, canvas, fonts and packs draw, so a frame is a picture
+    if (opts.real) {
+        const KIT = path.join(__dirname, '..', 'kit', 'runtime');
+        ['gauges', 'canvas', 'fonts', 'pack', 'i18n'].forEach((k) => { stubs['./kit/' + k] = require(path.join(KIT, k)); });
+    }
     // 230i's own files load for real; every other request from the app folder gets its stand-in
     const origLoad = Module._load;
     Module._load = function (request, parent, isMain) {
@@ -271,7 +296,8 @@ function load(opts) {
 
     // ---- the kit's ctx ----
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcabin-'));
-    const canvas = new Rec(1600, 520);
+    const canvas = opts.real ? opts.real.canvas() : new Rec(1600, 520);
+    canvas.calls = calls;
     if (opts.sketch) { canvas.sketch = true; canvas.draw = []; }
     const h = { calls, settings, values, canvas, last: null, loops: [], album };
     const panicFns=[],visFns=[],focusFns=[];
@@ -285,9 +311,9 @@ function load(opts) {
     };
     const ctx = {
         app: new EventEmitter(), settings, log, spec, dataDir, signals,
-        ui: { isVisible:()=>album?album.visible:true, hasFocus:()=>album?album.focus:true, onVisible:fn=>visFns.push(fn), onFocus:fn=>focusFns.push(fn), image: (name, cv) => { calls.images++; if (cv.draw) h.drawn = cv.draw.slice(); h.last = { texts: cv.texts.slice(), targets: cv.targets.slice(), buttons: cv.buttons.slice(), panels: cv.panels.slice(), ops: cv.ops, tabs: cv.tabs }; return Promise.resolve(); } },
+        ui: { isVisible:()=>album?album.visible:true, hasFocus:()=>album?album.focus:true, onVisible:fn=>visFns.push(fn), onFocus:fn=>focusFns.push(fn), image: (name, cv) => { calls.images++; if (opts.real) { h.last = { texts: [], targets: cv.targets.slice(), buttons: [], panels: [], ops: 0, tabs: null }; return Promise.resolve(opts.real.image(cv)); } if (cv.draw) h.drawn = cv.draw.slice(); h.last = { texts: cv.texts.slice(), targets: cv.targets.slice(), buttons: cv.buttons.slice(), panels: cv.panels.slice(), ops: cv.ops, tabs: cv.tabs }; return Promise.resolve(); } },
         theme: () => THEME,
-        canvas: () => canvas,
+        canvas: () => (opts.real ? canvas.reset() : canvas),
         loop: (name, fps, fn) => { h.loops.push(fn); return { stop() {} }; },
         onTouch: (fn) => { h.onTouch = fn; },
         onTab: (fn) => { h.onTab = fn; },

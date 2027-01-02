@@ -2,17 +2,33 @@
 
 One app for the iDrive head unit, installed through the [MGU Store](https://github.com/robertnisipeanu/mgu-store),
 in a Neon / night look: deep black, blue-to-red edges and lit digits. The Home screen has the BMW M logo as its
-background and tiles that open each page.
+background and tiles that open each page. The pages behind it have a look of their own, **Pit Wall** (1.1.12), so they
+no longer look like the other apps built on the same kit.
 
 Head unit only. Nothing here draws on the instrument cluster or touches a safety system.
 
 ![Home on the iDrive 8 screen](screenshots/idrive8-home.png)
 
+![Drive on the iDrive 8 screen, in the Pit Wall look](screenshots/idrive8-drive.png)
+
+## The Pit Wall look (the pages behind Home)
+
+- **The whole screen on iDrive 8:** no kit header bar and no black sides. A menu of the pages runs down the left
+  (Home, Lights, Modes, Drive, Car, Trips, Exhaust, Settings; the controller turns through it as through any button),
+  and the page is scaled up into the rest of the screen, edge to edge. On iDrive 7 the page keeps the kit's tab row.
+- **Its own lettering:** Barlow Semi Condensed (SIL OFL 1.1) in place of the kit's Ubuntu, small capitals for labels.
+- **Its own parts:** dark panels with a small cut corner and a thin blue-to-red line down the left side, square
+  buttons and choices, a fine-ticked rev dial with a red zone from the redline, thin bars on a scale, a framed gear.
+- **Light to draw:** what stays the same (the panels, the dial's scale, the bars' scales, the menu) is drawn once into
+  a layer the renderer keeps, as the kit does with its own panels; a Drive frame records fewer drawing words than 1.1.11.
+- Home, its background and the Settings screens (the kit's) are as they were. `apps/m230i_cabin/mc_pitwall.js` has it
+  all; the fonts are `apps/m230i_cabin/pitwall/` (made with `tools/make-pitwall-fonts.py`, packed by the build).
+
 ## Pages
 
 - **Home**: the M logo background, the 230i title and a picture tile for each page, across the whole screen. On
   iDrive 8 Home has no header bar at all: it draws up to the head unit's status bar, with its own **Settings**
-  button. A tile opens its page, and every page has the tabs, **Home** first. The **Exhaust** tile shows the flap's
+  button. A tile opens its page, and every page has the side menu (iDrive 8; the tabs elsewhere), **Home** first. The **Exhaust** tile shows the flap's
   state, and once the flap is switched on (Exhaust page) it has **Open** and **Car's own** under it.
 - **Lights**: two parts on one tab, **Interior** and **Exterior** (the switch top right). Interior: ambient light in any colour, upper and lower lights, brightness, effects (solid, breathe,
   rainbow, fade, wave) and an M split. Nothing reaches the lights until you press
@@ -39,8 +55,8 @@ Everything except the ambient light, the exhaust flap and the outside lights onl
 | ![Home](screenshots/home.png) | ![Drive](screenshots/drive-later.png) |
 | ![Lights](screenshots/lights.png) | ![Car](screenshots/car.png) |
 | ![Exhaust](screenshots/exhaust.png) | ![Exhaust, armed](screenshots/exhaust-armed.png) |
-| ![Exterior](screenshots/exterior.png) | ![Exterior, playing](screenshots/exterior-playing.png) |
-| ![Exterior, your own sequence](screenshots/exterior-own.png) | ![Exterior, checking the lights](screenshots/exterior-check.png) |
+| ![Exterior](screenshots/exterior.png) | ![Modes](screenshots/modes.png) |
+| ![Trips](screenshots/trips.png) | |
 
 ## Exhaust flap
 
@@ -188,13 +204,13 @@ in the car's app list.
 
 ## The kit
 
-`kit/` is idrive7-apps' kit (MIT), unchanged but for two small changes of 230i's own, each marked `(230i`:
+`kit/` is idrive7-apps' kit (MIT), unchanged but for three small changes of 230i's own, each marked `(230i`:
 `kit/runtime/display.js` leaves the header out for a page that asks for none (iDrive 8 only; Home does) and has
 `openSettings()`, and `kit/runtime/mgu.js` hands that to the app as `ctx.openSettings()` and (1.1.11) takes an
 `INVALID_UUID` quietly when the HMI opens the screen itself (looked at again 0.8 s on, asked twice more if it isn't
-showing). The kit's own runtime tests
-pass with them. `tests/test_static.js` checks that every other kit file is upstream's and that these two keep every
-upstream line.
+showing), and (1.1.12) `kit/runtime/fonts.js` takes an app's own atlas with `provide(name, load)` (the Pit Wall
+lettering). The kit's own runtime tests pass with them. `tests/test_static.js` checks that every other kit file is
+upstream's and that these three keep every upstream line.
 
 ## Tests
 
@@ -206,19 +222,26 @@ node tests/test_exhaust.js          # the exhaust flap (Engine Config's own test
 node tests/test_exterior.js         # the outside lights' sequencer (Ambient config's lamps against a stand-in body controller)
 node tests/test_health.js           # Settings > Health and the short QR log
 node tests/test_trips.js            # Settings > Trip summary, when a page is drawn, the Exterior log, the quiet INVALID_UUID
-node tests/test_static.js ../idrive7-apps   # Node 8 rules, kit unchanged from upstream (but the two marked changes)
+node tests/test_static.js ../idrive7-apps   # Node 8 rules, kit unchanged from upstream (but the three marked changes)
+node tests/preview_id8.js screenshots       # pictures of the pages as iDrive 8 shows them (the kit's own drawing, in software)
 ```
 
 ## Checked here and still needs the car
 
-Checked: the tests above pass (model 314, screens 78,134, exhaust 81, exterior 25, health 35, trips 37 and static 565 checks), and every page renders in the kit's own emulator
-(`screenshots/`), placed in the iDrive 8 screen (2880 × 960, app area 0,76 2880 × 764).
+Checked: the tests above pass (model 314, screens 78,672, exhaust 81, exterior 25, health 35, trips 37 and static 573 checks), the
+kit's own runtime tests pass with its three marked changes, and every page renders with the kit's own drawing (`screenshots/`,
+`tests/preview_id8.js`), placed in the iDrive 8 screen (2880 × 960, app area 0,76 2880 × 764).
 
 Still needs the car: the head unit's own build and install, the real GPU drawing, and the outside lights' sequence
 on a G42 (Ambient config's light functions are made for the G20 family's body module, the one this car reports).
 
 ## Changes
 
+- **1.1.12:** **The Pit Wall look** for every page behind Home (see above): the whole iDrive 8 screen, a side menu in
+  place of the kit's tab row, Barlow Semi Condensed lettering, the app's own panels, buttons, choices, rev dial, bars
+  and gear, the still parts drawn once into layers. On the Tyre pressure panel the names no longer run into its
+  title. Kit change, marked: `fonts.js` takes an app's own atlas (`provide`). Home, its background and Settings as they
+  were. 1.1.11's changes are all in.
 - **1.1.11:** From Bo's 1.1.10 log. **Ambient light after a wake:** when the head unit comes back on after its sleep,
   the light writes wait 1.5 s (and until the diagnostic link is there, 5 s at most), as the first two writes right after
   a wake got no answer; the light engine already sent them again within a second. **Driving:** the Drive page draws 30

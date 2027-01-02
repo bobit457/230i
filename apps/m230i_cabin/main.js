@@ -24,7 +24,11 @@ const mgu = require('./kit/mgu');
 // BMW's SDK fails by itself at the start (the car's units: its vehicle data isn't given to home-made apps) and at the
 // end (pwfStatus): one quiet line instead of an unhandled rejection (mc_sdkguard.js). Before mgu.run builds the app.
 require('./mc_sdkguard').guard(mgu.log);
-const G = require('./kit/gauges');
+const KG = require('./kit/gauges');
+// the pages' widgets: the kit's on Home, the Pit Wall look's on every other page (render sets G for the page it draws)
+const PW = require('./mc_pitwall');
+const PG = PW.widgets(KG);
+let G = KG;
 const { withAlpha } = require('./kit/canvas');
 const S = require('./scenes');
 const M = require('./mc_model');
@@ -96,6 +100,9 @@ mgu.run({
         let tilePics = {};
         try { tilePics = tiles.pictures(); } catch (e) { tilePics = {}; log.warn('tiles: ' + ((e && e.message) || e)); }
         const units = () => settings.get('units');
+        // the Pit Wall look's lettering (mc_pitwall.js): the kit's own fonts where it could not be given
+        const pwFonts = PW.fonts(log);
+        let view = null;            // where the page was drawn on the screen (mc_pitwall.js layout): a touch is read back through it
         let page = P.home, part = 'all', dirty = true, drawnAt = 0, pokedAt = 0, drawnWide = false;
         // Home uses the whole screen where the kit puts the frame full screen (cv.place): drawn again when that changes
         // (the renderer came, the screen shown), as the last frame was drawn for the other
@@ -333,7 +340,7 @@ mgu.run({
             G.readout(cv, t, 420, 330, { label: 'Outside', value: rounded(U.temp(val('outside'), u)), unit: U.tempUnit(u), size: 64 });
             G.panel(cv, t, 800, 44, 776, 468, 'Tyre pressure, against the car\'s target');
             TYRES.forEach((k, i) => {
-                const x = 832 + (i % 2) * 370, y = 100 + Math.floor(i / 2) * 190, s = M.tyreState(tyre.p[k[0]], tyre.pt[k[0]]);
+                const x = 832 + (i % 2) * 370, y = 116 + Math.floor(i / 2) * 184, s = M.tyreState(tyre.p[k[0]], tyre.pt[k[0]]);
                 text(cv, k[1], x, y, 20, t.dim);
                 text(cv, s.pct === null ? '--' : String(s.pct), x, y + 80, 64, s.state === 'low' ? t.crit : s.state === 'high' ? t.warn : t.text, { font: 'num' });
                 if (s.pct !== null) text(cv, '%', x + cv.textWidth(String(s.pct), 64, { font: 'num' }) + 8, y + 80, 28, t.dim);
@@ -510,16 +517,40 @@ mgu.run({
 
         const PAGES = [drawHome, drawLight, drawModes, drawDrive, drawCar, drawTrips, drawExhaust, drawExt];
         let loggedPage = -1;                // the page shown, in the log when it changes (1.1.11: which page a drive had)
+        // the side menu (iDrive 8): each page of the tab row, then Settings where the kit can open them
+        const RAIL_ITEMS = M.TAB_BAR.map((label, i) => ({ label, key: label.toLowerCase(), page: i }));
+        const openRail = (it) => {
+            if (it.settings) { if (typeof ctx.openSettings === 'function') ctx.openSettings(); return null; }
+            openPage(it.page);
+            return redraw();
+        };
         async function render() {
-            const t = NEON, cv = ctx.canvas(W, H).clear(t.bg);
             if (page >= TABS.length) page = 0;
             if (page !== loggedPage) { loggedPage = page; log.info('page: ' + TABS[page]); }
-            PAGES[page](cv, t);
+            const home = page === P.home, t = home ? NEON : PW.THEME, cv = ctx.canvas(W, H).clear(t.bg);
+            const badges = [page === P.drive && car.data().demo && { text: 'DEMO' }];
+            if (home) {
+                G = KG; view = null;
+                PAGES[page](cv, t);
+            } else {
+                // iDrive 8: the whole screen, the side menu at its left and the page scaled up into the rest (no kit
+                // header: bare, as Home); elsewhere the page as it is, under the kit's tab row
+                const R = M.shownRect(cv.place), m = PW.layout(R);
+                if (m) {
+                    const setOn = !!(cv.own && typeof ctx.openSettings === 'function');
+                    const items = setOn ? RAIL_ITEMS.concat([{ label: 'Settings', key: 'settings', settings: true }]) : RAIL_ITEMS;
+                    PW.rail(cv, R, page, { items, sel: M.tabOf(page), open: openRail, badge: badges[0] ? 'Demo' : '', KG });
+                }
+                view = m;
+                G = PG;
+                try { PAGES[page](PW.mapped(cv, m, pwFonts ? PW.FONTS : null), t); } finally { G = KG; }
+            }
             drawnWide = !!(cv.place && cv.place.full);
             // Home has no header at all where the kit runs the screen full (it draws up through that row, and has its own
-            // Settings button); each page a tile opens has every tab, Home first (Lights for both its parts)
-            if (page === P.home) { if (cv.chrome) { G.frame(cv, t, [], -1, []); if (cv.chrome.tabs) cv.chrome.tabs.bare = true; } }
-            else G.frame(cv, t, M.TAB_BAR, M.tabOf(page), [page === P.drive && car.data().demo && { text: 'DEMO' }]);
+            // Settings button); on iDrive 8 the inner pages neither (their side menu has the pages); elsewhere each page a
+            // tile opens has every tab, Home first (Lights for both its parts)
+            if (home || view) { if (cv.chrome) { KG.frame(cv, t, [], -1, []); if (cv.chrome.tabs) cv.chrome.tabs.bare = true; } }
+            else KG.frame(cv, t, M.TAB_BAR, M.tabOf(page), badges);
             dirty = false; drawnAt = Date.now();
             await ui.image('MAIN_GFX', cv);
         }
@@ -531,8 +562,11 @@ mgu.run({
             drag.at = Date.now(); clearTimeout(drag.timer); drag.timer = null;
             return drag.what === 'ring' ? setRgb(S.hsv(S.snapHue(M.hueAt(drag.x, drag.y)), 1, 1)) : setBright(M.brightAt(drag.x));
         };
+        // a touch on the screen, in the page's own coordinates (on iDrive 8 the inner pages are drawn scaled: view)
+        const onPage = (x, y) => (page === P.home ? [x, y] : PW.unmap(view, x, y));
         if (ctx.onTouch) {
-            ctx.onTouch((phase, x, y) => {
+            ctx.onTouch((phase, x0, y0) => {
+                const xy = onPage(x0, y0), x = xy[0], y = xy[1];
                 if (phase === 1) {
                     pokedAt = Date.now();
                     drag = null;

@@ -6,8 +6,8 @@ MIT License, commit 0a5f8bb27199cd17b13198de098e7e539512096f (2026-12-29). See L
 From that repository, unchanged:
   kit/runtime, kit/platform, kit/localization, kit/tools/{build.py, pack_data.py, localize.py, locale-revisions.json,
   make_icon.js, oapgen}: the app runtime and the build the head unit runs. Changed by 230i (1.1.9), each change marked
-  "(230i": kit/runtime/display.js (a page with no header on iDrive 8, openSettings) and kit/runtime/mgu.js
-  (ctx.openSettings).
+  "(230i": kit/runtime/display.js (a page with no header on iDrive 8, openSettings), kit/runtime/mgu.js
+  (ctx.openSettings) and (1.1.12) kit/runtime/fonts.js (provide: an app's own glyph atlas).
   apps/m230i_cabin/{ambient.js, lights.js, lin.js, scenes.js, control.js, others.js}: Ambient config's ambient light
   engine (apps/ambient_config).
   apps/m230i_cabin/mc_carsays.js: Ambient config's turn signal and door parsers (apps/ambient_config/main.js).
@@ -30,6 +30,9 @@ adapted from Ambient config's seqview.js, its G42 picture 230i's own. tests/test
 stand-in body controller.
 
 The kit's fonts carry their own licences (kit/runtime/fonts/OFL-*.txt).
+The Pit Wall look's lettering (apps/m230i_cabin/pitwall/*.json, made with tools/make-pitwall-fonts.py) is Barlow Semi
+Condensed by The Barlow Project Authors (https://github.com/jpt/barlow), SIL Open Font License 1.1
+(apps/m230i_cabin/pitwall/OFL-Barlow.txt).
 No BMW SDK or firmware file is in this folder: the head unit takes them from its own firmware when it builds the app.
 
 Cluster Photo Album — added racing photographs
