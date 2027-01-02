@@ -16,7 +16,7 @@ const EventEmitter = require('events');
 
 const APP = path.join(__dirname, '..', 'apps', 'm230i_cabin');
 const FONTS = path.join(__dirname, '..', 'kit', 'runtime', 'fonts');
-const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exterior.js', 'mc_extview.js', 'mc_health.js', 'mc_shortlog.js', 'mc_trips.js', 'mc_pitwall.js'];
+const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exterior.js', 'mc_extview.js', 'mc_health.js', 'mc_shortlog.js', 'mc_trips.js', 'mc_pitwall.js', 'cluster_performance_data.js', 'cluster_performance.js', 'cluster_performance_view.js'];
 // the Pit Wall look's own atlases (mc_pitwall.js), beside the kit's
 const PITWALL = path.join(APP, 'pitwall');
 // Ambient config's sequence helpers: pure (no car), run for real so the Exterior page's grid is checked
@@ -201,6 +201,8 @@ function load(opts) {
     let power = null;
     const album = opts.albumTest ? {speed:0,stage:'P',demo:false,visible:true,focus:true,starts:0,stops:0,cars:0} : null;
     const SPEED='de.bmw.infotainment.vehicle.Vehicle2', GEAR='de.bmw.infrastructure.VehicleInformation';
+    const gauge = opts.performanceTest ? {starts:0,stops:0,worker:null} : null;
+    const realPerformance = gauge ? require(path.join(APP,'cluster_performance.js')).createPerformanceControl : null;
     const realAlbum = album ? require(path.join(APP, 'cluster_album_control.js')).createAlbumControl : null;
     const stubs = {
         './kit/mgu': { run: (impl) => { stubs._impl = impl; } },
@@ -249,6 +251,12 @@ function load(opts) {
             _held(fn) { this.x.checks = (this.x.checks || 0) + 1; return Promise.resolve(null); }
             stop() { this.x.stops++; this.running = null; this.beat = null; }
         } },
+        ...(gauge ? {'./cluster_performance': {createPerformanceControl: (ctx,car,o)=>realPerformance(ctx,car,Object.assign({},o,{
+            start:worker=>{
+                gauge.starts++;gauge.worker=worker;worker.onReady();
+                return {stop:()=>{gauge.stops++;worker.onStopped('Off');}};
+            }
+        }))}} : {}),
         './cluster_album_control': { createAlbumControl: album ?
             (ctx,car,changed,o) => realAlbum(ctx,car,changed,Object.assign({},o,{start:worker=>{
                 album.starts++;album.worker=worker;worker.onReady();
@@ -299,14 +307,14 @@ function load(opts) {
     const canvas = opts.real ? opts.real.canvas() : new Rec(1600, 520);
     canvas.calls = calls;
     if (opts.sketch) { canvas.sketch = true; canvas.draw = []; }
-    const h = { calls, settings, values, canvas, last: null, loops: [], album };
+    const h = { calls, settings, values, canvas, last: null, loops: [], album, gauge, providers:{} };
     const panicFns=[],visFns=[],focusFns=[];
     const signals = {
         loadConfig: i=>({fields:i===SPEED?{statusCarSpeed2:{getter:1}}:{statusGearboxDrive:{getter:1}}}),
         watch(iface, inst, handlers, lg, o) {
             calls.watches.push(iface);
             (h.handlers = h.handlers || {})[iface] = handlers;
-            return Promise.resolve({ proxy: {}, shutdown: () => { calls.shutdowns++; } });
+            return Promise.resolve(h.providers[iface] = { available:true, proxy: {}, shutdown: () => { calls.shutdowns++; } });
         },
     };
     const ctx = {

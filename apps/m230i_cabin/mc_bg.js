@@ -33,6 +33,8 @@ const { stats } = require('./mc_stats');
 const Car = require('./cluster_park_signals').withParkEvidence(require('./kit/car'));
 const {createAlbumControl} = require('./cluster_album_control');
 const { trips } = require('./mc_trips');
+const {createPerformanceControl} = require('./cluster_performance');
+const {telemetry} = require('./cluster_performance_data');
 
 // Ambient config's timings (main.js there)
 const READ_FAILS = 3;               // light reads that failed in a row: the body module's write is tried first from then
@@ -85,18 +87,31 @@ async function background(bg) {
     // One session per app process, allocated only when the UI is opened.
     // Do not write a persistent enable flag or start an album at autostart.
     let screenSession = null, shuttingDown = false;
+    const performance=telemetry(), gaugeProviders={vehicle:null,cds:null,fes:null};
+    const gaugeSnapshot=()=>performance.snapshot({
+        vehicle:!!(gaugeProviders.vehicle&&gaugeProviders.vehicle.available===true),
+        cds:!!(gaugeProviders.cds&&gaugeProviders.cds.available===true),
+        fes:!!(gaugeProviders.fes&&gaugeProviders.fes.available===true)
+    });
     const albumSessionActive = () => !shuttingDown && !headUnitOff &&
         !(carState !== undefined && (carState <= 3 || carState === 12));
     const checkAlbumPower = () => {
         if (screenSession && screenSession.albumControl.enabled() && !albumSessionActive())
             screenSession.albumControl.stop('Off — vehicle switching off or away');
+        if (!albumSessionActive()) {
+            performance.reset();
+            if(screenSession&&screenSession.performanceControl.enabled())screenSession.performanceControl.stop('Off - vehicle switching off or away');
+        }
     };
     const getScreenSession = () => {
         if (!screenSession) {
             const car = new Car(bg, ['rpm', 'speed', 'temps', 'accel', 'gear', 'condition']);
             const albumControl = createAlbumControl(bg, car, () => events.emit('change'),
                 {sessionActive: albumSessionActive});
-            screenSession = {car, albumControl};
+            const performanceControl=createPerformanceControl(bg, car, {
+                sessionActive:albumSessionActive, snapshot:gaugeSnapshot, changed:()=>events.emit('change')
+            });
+            screenSession = {car, albumControl, performanceControl};
         }
         return screenSession;
     };
@@ -122,11 +137,12 @@ async function background(bg) {
     };
     watch('de.bmw.infrastructure.VehicleCondition', { VehicleCondition: onCondition('VehicleCondition'), vehicleConditionNoCrc: onCondition('vehicleConditionNoCrc') });
     watch('de.bmw.infotainment.vehicle.Vehicle', {
+        statusNewCurrentUnitsStatusExt: (v) => performance.handlers.units(v),
         statusDayNightChangeOver: (v) => {
             const x = v && typeof v === 'object' ? v.dayNightChangeOver : v, c = typeof x === 'string' ? DAY_NIGHT[x] : x;
             if (c === 1 || c === 2) { night = c === 2; if (eng) eng.control.night(night); }
         },
-    });
+    }).then(s=>{gaugeProviders.vehicle=s;});
     watch('de.bmw.body.Light', { StatusFunctionsIndicators: (v) => { turn = turnOf(v); if (eng) eng.control.turn(turn); } });
     watch('de.bmw.body.DoorsWindowsRoofMirrors', { CentralLockingSystemAndPanelStatus: (v) => { doors = doorsOf(v); if (eng) eng.control.doors(doors); } });
     const idle = setInterval(() => { if (!stateSeen) awayNow(); }, 30000);
@@ -140,7 +156,7 @@ async function background(bg) {
         range: null, fuel: null, soc12: null, outside: null, at: {} };
     const put = (k, v) => { live[k] = v; if (v !== null) live.at[k] = Date.now(); };
     watch('de.bmw.infotainment.vehicle.CDS', {
-        statusEngineSpeed2: (x) => { const r = sc(x && x.actualValueRPMEngineCrankshaft, 0.25, 0, 65535); put('rpm', r); if (r !== null) drives.rpm(r); },
+        statusEngineSpeed2: (x) => { performance.handlers.rpm(x); const r = sc(x && x.actualValueRPMEngineCrankshaft, 0.25, 0, 65535); put('rpm', r); if (r !== null) drives.rpm(r); },
         statusEngineTemperature: (x) => {
             const o = sc(x && x.temperatureEngineOilDrive, 1, -48, 255), c = sc(x && x.temperatureEngineDrive, 1, -48, 255);
             put('oil', o); put('coolant', c);
@@ -148,7 +164,7 @@ async function background(bg) {
             if (c !== null) drives.value('coolant', c);
         },
         statusBattery2: (x) => { const c = x && x.conditionBatteryChargingCondition; put('soc12', typeof c === 'number' && c >= 0 && c <= 100 ? c : null); },
-    });
+    }).then(s=>{gaugeProviders.cds=s;});
     watch('de.bmw.infotainment.vehicle.Vehicle2', Object.assign({
         statusCarSpeed2: (x) => {
             const k = sc(x && x.speedVehicleCentreOfGravity, 0.015625, 0, 65535);
@@ -161,8 +177,10 @@ async function background(bg) {
         statusLateralAccelerationMassCenter: (x) => { const a = sc(x && x.lateralAccelerationCentreOfGravity, 0.002, -65, 65535); put('gLat', a === null ? null : a / G0); },
     });
     watch('de.bmw.infotainment.drivingexcitement.FES', {
-        statusActualValueTorque2: (x) => { const raw = x && x.actualValueTorqueCrankshaft; put('torque', typeof raw === 'number' && raw < 4095 ? raw * 0.5 - 1023.5 : null); },
-    });
+        statusActualValueTorque2: (x) => { performance.handlers.torque(x); const raw = x && x.actualValueTorqueCrankshaft; put('torque', typeof raw === 'number' && raw < 4095 ? raw * 0.5 - 1023.5 : null); },
+        statusSwitchDriveDynamicSport2: (x) => performance.handlers.boost(x),
+        displaySportPowertrain: (x) => performance.handlers.power(x),
+    }).then(s=>{gaugeProviders.fes=s;});
     watch('de.bmw.infotainment.KombiIF', {
         statusRangeTankStatus: (x) => {
             const m = x && x.mileageKilometre, r = x && x.range, f = x && x.fluidLevelFuelTank;

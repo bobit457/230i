@@ -481,8 +481,8 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
         const h = H.load();
         await h.started;
         const rows = (h.rows || []).map((r) => r.label);
-        ok(rows.join() === 'Health,Trip summary,QR log: short', 'Settings: Health, Trip summary and QR log: short (' + rows.join() + ')');
-        const sh = h.rows[0].open();
+        ok(rows.join() === 'Cluster Performance,Health,Trip summary,QR log: short', 'Settings: Cluster Performance, Health, Trip summary and QR log: short (' + rows.join() + ')');
+        const sh = h.rows.find(r=>r.label === 'Health').open();
         ok(sh && typeof sh.draw === 'function' && sh.title === 'Health' && sh.press() === 'close' && sh.back() === 'close', 'Settings > Health: a sheet, Back closes it');
     }
     // the wallpaper's edge colour (main.js fills the screen beside the picture with it) is the picture's own edges
