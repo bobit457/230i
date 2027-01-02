@@ -296,7 +296,7 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
         const h = H.load();
         await h.started;
         await h.frame();
-        ok(hasText(h, /230i/), 'Home: the title shows');
+        ok((h.calls.pictures || []).some((q) => q.p && q.p.emblem) || hasText(h, /230i/), 'Home: the emblem (or the title) shows');
         layoutOk(h, 'Home');
         const keys = h.last.targets.map((x) => x.key);
         ok(['home-Lights', 'home-Drive', 'home-Modes', 'home-Car', 'home-Trips'].every((k) => keys.indexOf(k) >= 0), 'Home: a tile for each page (' + keys.join(', ') + ')');
@@ -316,6 +316,15 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
         const h = H.load();
         await h.started;
         await h.frame();
+        // (1.1.15) Bo's car and its badge beside the title, in place of the blue-to-red square; no background
+        {
+            const f = path.join(H.APP, 'home-emblem.pics'), b = fs.existsSync(f) ? zlib.inflateSync(fs.readFileSync(f)) : null;
+            ok(!!b && b.length === 292 * 120 * 4 && b[3] === 0 && b[(60 * 292 + 146) * 4 + 3] === 255, 'Home: home-emblem.pics is 292 x 120 RGBA, see-through round the car, solid on it');
+            const e = (h.calls.pictures || []).find((q) => q.p && q.p.emblem);
+            ok(!!e && Math.abs(e.w / e.h - 292 / 120) < 0.02 && !hasText(h, /^230i$/) && !hasText(h, /^M Edition$/), 'Home: the emblem drawn at its own shape, alone (no 230i / M Edition title)');
+            const g0 = H.load({ noTiles: true }); await g0.started; await g0.frame();
+            ok(!(g0.calls.pictures || []).some((q) => q.p && q.p.emblem) && hasText(g0, /^230i$/), 'Home: without the emblem file, the title as before');
+        }
         const tileName = (x) => x.last.texts.some((t) => t.s === 'Lights' && t.size === 34);
         ok(hasText(h, /^Ambient colour$/) && !tileName(h), 'Home: with pictures, each tile shows its line and no second name');
         const g = H.load({ noTiles: true });
@@ -394,7 +403,7 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
         ok(R.x0 < -200 && R.x1 > 1800, 'iDrive 8: the screen shows about 215 page px each side (' + R.x0 + '..' + R.x1 + ')');
         h.last.texts.forEach((t) => { if (t.s.trim()) ok(t.x >= R.x0 && t.x + t.w <= R.x1 && t.y - t.size * 0.8 >= R.top && t.y <= 520, 'Home, iDrive 8: "' + t.s + '" on the screen'); });
         h.last.targets.forEach((x) => ok(x.x >= R.x0 && x.x + x.w <= R.x1 && x.y >= R.top && x.y + x.h <= 520, 'Home, iDrive 8: ' + x.key + ' on the screen'));
-        ok(R.free && R.top < -10 && h.last.texts.some((t) => t.s === '230i' && t.y < 60), 'Home, iDrive 8: the title up in the header row');
+        ok(R.free && R.top < -10 && (h.calls.pictures || []).some((q) => q.p && q.p.emblem && q.y < 60), 'Home, iDrive 8: the emblem up in the header row');
         const tl = h.last.targets.filter((x) => /^home-[A-Z]/.test(x.key)).sort((a, b) => a.x - b.x);
         ok(tl.length === 6 && tl[0].x < 0 && tl[5].x + tl[5].w > 1600, 'Home, iDrive 8: the six tiles use the width past the page both sides');
         ok(tl.every((x, i) => !i || x.x >= tl[i - 1].x + tl[i - 1].w + 10), 'Home, iDrive 8: the tiles apart');

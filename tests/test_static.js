@@ -182,7 +182,7 @@ ok(same === kitFiles.length - KIT_OWN.length && same > 50, 'every other kit file
 const png = fs.readFileSync(path.join(APP, 'icon.png'));
 ok(png.slice(1, 4).toString() === 'PNG' && png.readUInt32BE(16) === 140 && png.readUInt32BE(20) === 140 && png.length <= 128 * 1024, 'icon.png 140 x 140, under 128 KiB');
 // only .js, the manifest, the icon and the licence in the app folder (the build packs folders and other files too)
-fs.readdirSync(APP).forEach((n) => ok(/\.js$/.test(n) || /^cluster-photo-\d+\.pics$/.test(n) || /^home-tile-[a-z]+\.pics$/.test(n) || ['app.json', 'icon.png', 'LICENSE', 'NOTICE', 'pitwall'].indexOf(n) >= 0, 'nothing stray in the app folder: ' + n));
+fs.readdirSync(APP).forEach((n) => ok(/\.js$/.test(n) || /^cluster-photo-\d+\.pics$/.test(n) || /^home-tile-[a-z]+\.pics$/.test(n) || n === 'home-emblem.pics' || ['app.json', 'icon.png', 'LICENSE', 'NOTICE', 'pitwall'].indexOf(n) >= 0, 'nothing stray in the app folder: ' + n));
 // the Pit Wall look's atlases (packed by the build into pitwall.pack): its four families, in the kit's format, and Barlow's licence
 const PWD = path.join(APP, 'pitwall');
 ok(fs.readdirSync(PWD).sort().join() === 'OFL-Barlow.txt,pw_bold.json,pw_gear.json,pw_label.json,pw_num.json', 'pitwall/: the four atlases and the licence');

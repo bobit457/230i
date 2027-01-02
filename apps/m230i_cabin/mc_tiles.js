@@ -31,4 +31,20 @@ function pictures() {
     return pics;
 }
 
-module.exports = { pictures, bytes, NAMES, SIZE };
+// (1.1.15) Home's emblem beside the 230i title: Bo's car drawing and its badge, no background
+// (tools/make-home-emblem.py), EW x EH, drawn only when its file is there
+const EW = 292, EH = 120;
+const EMBLEM = path.join(__dirname, 'home-emblem.pics');
+let emb;
+function emblem() {
+    if (emb === undefined) {
+        emb = fs.existsSync(EMBLEM) ? makePicture(EW, EH, () => {
+            const b = zlib.inflateSync(fs.readFileSync(EMBLEM));
+            if (b.length !== EW * EH * 4) throw new Error('home-emblem.pics: ' + b.length + ' bytes, not ' + EW * EH * 4);
+            return b;
+        }) : null;
+    }
+    return emb;
+}
+
+module.exports = { pictures, bytes, emblem, NAMES, SIZE, EW, EH };

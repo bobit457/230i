@@ -34,7 +34,7 @@ Head unit only. Nothing here draws on the instrument cluster or touches a safety
 
 ## Pages
 
-- **Home**: the M logo background, the 230i title and a picture tile for each page, across the whole screen. On
+- **Home**: the M logo background, Bo's car and its 230i badge top left, and a picture tile for each page, across the whole screen. On
   iDrive 8 Home has no header bar at all: it draws up to the head unit's status bar, with its own **Settings**
   button. A tile opens its page, and every page has the side menu (iDrive 8; the tabs elsewhere), **Home** first. The **Exhaust** tile shows the flap's
   state, and once the flap is switched on (Exhaust page) it has **Open** and **Car's own** under it.
@@ -239,7 +239,7 @@ node tests/preview_id8.js screenshots       # pictures of the pages as iDrive 8 
 
 ## Checked here and still needs the car
 
-Checked: the tests above pass (model 314, screens 78,687, exhaust 81, exterior 25, health 35, trips 37 and static 580 checks), the
+Checked: the tests above pass (model 314, screens 78,680, exhaust 81, exterior 25, health 35, trips 37 and static 581 checks), the
 kit's own runtime tests pass with its three marked changes, and every page renders with the kit's own drawing (`screenshots/`,
 `tests/preview_id8.js`), placed in the iDrive 8 screen (2880 × 960, app area 0,76 2880 × 764).
 
@@ -248,6 +248,8 @@ on a G42 (Ambient config's light functions are made for the G20 family's body mo
 
 ## Changes
 
+- **1.1.15:** **Home's emblem:** Bo's drawing of the car, side on, with its black 230i badge, in place of the blue-to-red square and the 230i / M Edition title, straight on Home's background with no card behind it (`home-emblem.pics`, made
+  from `assets/home-emblem/car-230i.png` with `tools/make-home-emblem.py`). The rest of Home is as it was.
 - **1.1.14:** **Settings in the Pit Wall look** on iDrive 8 (see above): 230i's own Settings page fills the screen
   beside the side menu, the settings a page at a time with their values on the right, and Health, Trip summary and
   QR log: short open in the same look (square buttons, no black sides, no kit header). The full QR log and Settings

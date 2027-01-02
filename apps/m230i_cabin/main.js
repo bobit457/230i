@@ -100,6 +100,8 @@ mgu.run({
         // the tiles' pictures (mc_tiles.js); a tile without one keeps its drawn glyph
         let tilePics = {};
         try { tilePics = tiles.pictures(); } catch (e) { tilePics = {}; log.warn('tiles: ' + ((e && e.message) || e)); }
+        let emblem = null;
+        try { emblem = tiles.emblem(); } catch (e) { emblem = null; log.warn('emblem: ' + ((e && e.message) || e)); }
         const units = () => settings.get('units');
         // the Pit Wall look's lettering (mc_pitwall.js): the kit's own fonts where it could not be given
         const pwFonts = PW.fonts(log);
@@ -443,10 +445,17 @@ mgu.run({
             if (wall) { cv.fillRect(L, T0, RW, H - T0, WALL_EDGE); cv.picture(wall, 0, 0, W, H, 0); }
             else cv.card(L, T0, RW, H - T0, 0, [[0, '#0a1422'], [1, '#04070e']]);
             const margin = 30, top = T + 14;
-            if (wall) cv.roundRect(L + margin - 8, top - 4, 224, 100, 18, withAlpha('#060b16', 0.72));
-            cv.rampRect(L + margin + 8, top + 6, 58, 54, 4, NEON_GRAD, L + margin + 8, 58);
-            text(cv, '230i', L + margin + 78, top + 48, 42, t.text, { font: 'bold' });
-            text(cv, 'M Edition', L + margin + 80, top + 80, 22, t.dim);
+            // (1.1.15) Bo's car and its 230i badge alone, where the blue-to-red square and the 230i title were
+            if (emblem) {
+                const ew = Math.round(84 * tiles.EW / tiles.EH);
+                // (straight on the M logo background, no card behind it: Bo's choice)
+                cv.picture(emblem, L + margin, top + 4, ew, 84, 0);
+            } else {
+                if (wall) cv.roundRect(L + margin - 8, top - 4, 224, 100, 18, withAlpha('#060b16', 0.72));
+                cv.rampRect(L + margin + 8, top + 6, 58, 54, 4, NEON_GRAD, L + margin + 8, 58);
+                text(cv, '230i', L + margin + 78, top + 48, 42, t.text, { font: 'bold' });
+                text(cv, 'M Edition', L + margin + 80, top + 80, 22, t.dim);
+            }
             // top right: Settings (the header's Settings tab, which Home has not), then Bo's cluster photo album switch (PR #2)
             const setOn = !!(cv.own && R.free);             // (1.1.14: opens 230i's own Settings)
             const sw0 = setOn ? 220 : 0, aw = 560, ax = R.x1 - margin - aw - (setOn ? sw0 + 20 : 0);

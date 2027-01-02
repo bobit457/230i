@@ -3,7 +3,7 @@
 // kit's widgets, canvas and fonts, recorded as on the car and played back in software (the GPU draws the same ops).
 // The car and the light engine are the test harness's stand-ins. The kit's header and bar are not drawn (the software
 // path leaves them out; the pages here ask for none).
-//   node tests/preview_id8.js <out dir> [page ...]      pages: lights-off lights modes drive car trips exhaust exhaust-armed exterior
+//   node tests/preview_id8.js <out dir> [page ...]      pages: home lights-off lights modes drive car trips exhaust exhaust-armed exterior
 //                                                        settings settings-values settings-2 settings-health settings-trips settings-qrshort settings-cluster
 const fs = require('fs');
 const path = require('path');
@@ -56,6 +56,7 @@ const lightsOn = { settings: { lightsOwner: true, on: true, look }, lightState: 
 const drives = [{ at: Date.now() - 600000, live: true, s: { km: 21.7, moving: 1490, vAvg: 56, vMax: 118, gFwd: 0.46, gBrake: 0.78, gSide: 0.81, warm: 380 } },
     { at: Date.now() - 90000000, s: { km: 8.4, moving: 820, vAvg: 41, vMax: 96 } }, { at: Date.now() - 180000000, s: { km: 33.9, moving: 2210, vAvg: 61, vMax: 127 } }];
 const SHOTS = [
+    ['home', {}, 0],
     ['lights-off', {}, 1],
     ['lights', lightsOn, 1],
     ['modes', Object.assign({}, lightsOn, { settings: Object.assign({}, lightsOn.settings, { mode_sport: { kind: 'solid', upper: { rgb: [255, 0, 24], bright: 85 }, lower: { rgb: [255, 0, 24], bright: 85 }, speed: 2 }, mode_eco: 'original' }) }), 2],

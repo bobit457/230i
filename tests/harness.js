@@ -77,6 +77,9 @@ class Rec {
 }
 ['fillRect', 'gradientRect', 'roundRect', 'strokeRoundRect', 'card', 'rampRect', 'circle', 'arc', 'line', 'polyline', 'quad', 'fillUnder', 'blit', 'picture', 'image', 'fill']
     .forEach((m) => { Rec.prototype[m] = function () { this.ops++; if (this.draw) this.draw.push([m].concat(Array.prototype.slice.call(arguments))); return this; }; });
+// the pictures a frame draws (the Home emblem, the tiles), with where and how large
+const recPicture = Rec.prototype.picture;
+Rec.prototype.picture = function (p, x, y, w, h, r) { if (this.calls) (this.calls.pictures = this.calls.pictures || []).push({ p, x, y, w, h }); return recPicture.apply(this, arguments); };
 // (the sketch: every draw kept in order, for tests/sketch.js)
 const recText = Rec.prototype.text;
 Rec.prototype.text = function (s, x, y, size, c, o) { const w = recText.call(this, s, x, y, size, c, o); if (this.draw) this.draw.push(['text', String(s), x, y, size, c, o || {}]); return w; };
@@ -239,7 +242,8 @@ function load(opts) {
         './mc_sdkguard': { guard: (lg) => { calls.guard = (calls.guard || 0) + 1; calls.guardLog = lg; return { units: 0, unsubscribe: 0 }; } },
         './mc_stats': { stats: () => { calls.stats = (calls.stats || 0) + 1; return () => {}; } },
         // the Home tiles' pictures: their files are checked in tests/test_static.js; here stand-in pictures (opts.noTiles: none)
-        './mc_tiles': { pictures: () => (opts.noTiles ? {} : { lights: { id: 1 }, drive: { id: 2 }, modes: { id: 3 }, car: { id: 4 }, trips: { id: 5 }, exhaust: { id: 6 } }) },
+        './mc_tiles': { pictures: () => (opts.noTiles ? {} : { lights: { id: 1 }, drive: { id: 2 }, modes: { id: 3 }, car: { id: 4 }, trips: { id: 5 }, exhaust: { id: 6 } }),
+            emblem: () => (opts.noTiles ? null : { id: 7, emblem: true }), EW: 292, EH: 120 },
         './mc_carsays': { turnOf: () => null, doorsOf: () => [], DAY_NIGHT: { TAG: 1, NACHT: 2 } },
         // the cluster photo album: its own code, not run here (a stand-in that stays off)
         './cluster_park_signals': { withParkEvidence: Car => Car, SPEED: 'de.bmw.infotainment.vehicle.Vehicle2', GEAR: 'de.bmw.infrastructure.VehicleInformation', parse: (f, v) => v },
@@ -290,6 +294,13 @@ function load(opts) {
         ['gauges', 'canvas', 'fonts', 'pack', 'i18n'].forEach((k) => { stubs['./kit/' + k] = require(path.join(KIT, k)); });
         // (the Health page's numbers: this computer's own, read when the page draws)
         stubs['./kit/appmem'] = require(path.join(KIT, 'appmem'));
+        // Home's own pictures (the tiles, the emblem), drawn from their files
+        stubs['./kit/record'] = require(path.join(KIT, 'record'));
+        const realTiles = () => require(path.join(APP, 'mc_tiles'));
+        stubs['./mc_tiles'] = { pictures: () => realTiles().pictures(), emblem: () => realTiles().emblem(), EW: 292, EH: 120 };
+        stubs['./wallpaper_data'] = require(path.join(APP, 'wallpaper_data'));
+        const realWall = () => require(path.join(APP, 'wallpaper'));
+        stubs['./wallpaper'] = { picture: () => realWall().picture(), get edge() { return realWall().edge; } };
         const realStats = () => require(path.join(APP, 'mc_stats'));
         stubs['./mc_stats'] = { stats: (...a) => realStats().stats(...a), sample: (...a) => realStats().sample(...a) };
     }
