@@ -200,7 +200,9 @@ A tile without its file shows the drawn icon instead.
 ## App photo
 
 `apps/m230i_cabin/icon.png` (140 × 140, under 128 KiB) is the app's photo in the MGU Store list and its icon
-in the car's app list.
+in the car's app list. Since 1.1.16 it is the Home Car tile's picture with **230i** in place of its word CAR, in the
+same cream and gold lettering (`tools/make-app-icon.py`, from `assets/home-tiles/car.jpg`; the 1024 px version is
+`assets/app-icon/icon-230i.png`).
 
 ## Frame cost
 
@@ -248,6 +250,8 @@ on a G42 (Ambient config's light functions are made for the G20 family's body mo
 
 ## Changes
 
+- **1.1.16:** **The app's icon** (the MGU Store photo and the car's app list): the Home Car tile's picture with 230i
+  in place of its word CAR, same lettering. Nothing else changed.
 - **1.1.15:** **Home's emblem:** Bo's drawing of the car, side on, with its black 230i badge, in place of the blue-to-red square and the 230i / M Edition title, straight on Home's background with no card behind it (`home-emblem.pics`, made
   from `assets/home-emblem/car-230i.png` with `tools/make-home-emblem.py`). The rest of Home is as it was.
 - **1.1.14:** **Settings in the Pit Wall look** on iDrive 8 (see above): 230i's own Settings page fills the screen
