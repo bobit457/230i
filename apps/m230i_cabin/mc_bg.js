@@ -32,6 +32,7 @@ const { turnOf, doorsOf, DAY_NIGHT } = require('./mc_carsays');
 const { stats } = require('./mc_stats');
 const Car = require('./cluster_park_signals').withParkEvidence(require('./kit/car'));
 const {createAlbumControl} = require('./cluster_album_control');
+const { trips } = require('./mc_trips');
 
 // Ambient config's timings (main.js there)
 const READ_FAILS = 3;               // light reads that failed in a row: the body module's write is tried first from then
@@ -40,6 +41,11 @@ const FIND_LATER_MS = 15000;        // lights known from an earlier start: read 
 const FAULT_RECHECK_MS = 30000;     // a light faulty at the search: read again this long after our colour is on
 const RETRY_MS = 120000;            // lights that did not answer: asked again every 2 min while the car is in use
 const IDLE_MS = 15 * 60000;         // without the car's own state: not driven nor the app used this long = parked and left
+// 230i 1.1.11: the head unit on again after its sleep (WELCOME_SCREEN): its diagnostic link takes a moment before it
+// carries a request (Bo's 1.1.10 log: the first two writes right after it got no answer, 3 and 589 ms). The ambient
+// writes wait this long after it wakes, and until the link says it is there (WAKE_MAX_MS at most), then go as before.
+const WAKE_SETTLE_MS = 1500;
+const WAKE_MAX_MS = 5000;
 const G0 = 9.80665;
 const sc = (raw, f, o, bad) => (typeof raw === 'number' && isFinite(raw) && raw !== bad ? raw * f + o : null);
 const msg = (e) => String((e && e.message) || e);
@@ -94,19 +100,25 @@ async function background(bg) {
         }
         return screenSession;
     };
+    // each drive's modes and flap, for Settings > Trip summary (mc_trips.js, 1.1.11): told what is heard, nothing polled
+    const tripLog = trips({ dataDir: bg.dataDir, log, drive: () => (drives.drives() || [])[0] });
+    ambient.on('change', () => tripLog.mode((ambient.variant && ambient.variant()) || ambient.mode()));
     if (bg.app && typeof bg.app.on === 'function') bg.app.on('shutdown', () => {
         shuttingDown = true;
         checkAlbumPower();
+        tripLog.end('the head unit shut down');
     });
     const awayNow = () => { if (eng) eng.control.away(isAway() || (!stateSeen && Date.now() - activeT > IDLE_MS)); };
     const active = () => { activeT = Date.now(); if (!stateSeen) awayNow(); };
-    watchPower(signals, log, (on) => { headUnitOff = !on; checkAlbumPower(); awayNow(); });
+    const powerFns = [];            // (1.1.11) the light engine's wake settle, on the same watch
+    // (the settle first: awayNow can start the writes at once)
+    watchPower(signals, log, (on) => { headUnitOff = !on; powerFns.forEach((f) => f(on)); checkAlbumPower(); awayNow(); });
     const sources = new Set();
     const onCondition = (field) => (v) => {
         const n = conditionFrom(v);
         if (n === undefined) return;
         if (!sources.has(field)) { sources.add(field); log.info('vehicle state: from ' + field + ' (' + n + ')'); }
-        stateSeen = true; carState = n; checkAlbumPower(); awayNow();
+        stateSeen = true; carState = n; checkAlbumPower(); awayNow(); tripLog.state(n);
     };
     watch('de.bmw.infrastructure.VehicleCondition', { VehicleCondition: onCondition('VehicleCondition'), vehicleConditionNoCrc: onCondition('vehicleConditionNoCrc') });
     watch('de.bmw.infotainment.vehicle.Vehicle', {
@@ -241,6 +253,25 @@ async function background(bg) {
         if (doors.length) control.doors(doors);
         // Stop all (kit/panic.js, from any app): the lights hold their writes until it ends
         if (bg.onPanic) bg.onPanic((on) => { lights.hold('panic', !!on); events.emit('change'); });
+        // the head unit on again after its sleep: the writes wait for its link to settle (WAKE_SETTLE_MS, 1.1.11)
+        let wasOff = false, settle = null;
+        powerFns.push((pon) => {
+            if (!pon) { wasOff = true; return; }
+            if (!wasOff) return;
+            wasOff = false;
+            clearTimeout(settle);
+            const t0 = Date.now();
+            lights.hold('wake', true);
+            log.info('lights: the head unit is on again: the writes wait ' + WAKE_SETTLE_MS + ' ms for its link');
+            const go = () => {
+                const waited = Date.now() - t0;
+                if (!diag.available && waited < WAKE_MAX_MS) { settle = setTimeout(go, 250); return; }
+                settle = null;
+                log.info('lights: writing again after the wake (' + waited + ' ms' + (diag.available ? '' : ', the link not there yet') + ')');
+                lights.hold('wake', false);
+            };
+            settle = setTimeout(go, WAKE_SETTLE_MS);
+        });
         eng = { diag, lights, control, lookAgain: () => find(true) };
         awayNow();
         events.emit('change');
@@ -259,10 +290,10 @@ async function background(bg) {
 
     if (owner()) await startEngine().catch((e) => log.warn('lights: ' + msg(e)));
     return {
-        ambient, others, drives, live, engine, events, owner, setOwner, active, getScreenSession,
+        ambient, others, drives, live, engine, events, owner, setOwner, active, getScreenSession, trips: tripLog,
         engineOn: () => eng,
         away: () => isAway(),
     };
 }
 
-module.exports = { background, conditionFrom, IDLE_MS, FIND_LATER_MS };
+module.exports = { background, conditionFrom, IDLE_MS, FIND_LATER_MS, WAKE_SETTLE_MS, WAKE_MAX_MS };

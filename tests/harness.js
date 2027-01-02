@@ -16,7 +16,7 @@ const EventEmitter = require('events');
 
 const APP = path.join(__dirname, '..', 'apps', 'm230i_cabin');
 const FONTS = path.join(__dirname, '..', 'kit', 'runtime', 'fonts');
-const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exterior.js', 'mc_extview.js', 'mc_health.js', 'mc_shortlog.js'];
+const MINE = ['main.js', 'mc_bg.js', 'mc_model.js', 'mc_units.js', 'mc_exterior.js', 'mc_extview.js', 'mc_health.js', 'mc_shortlog.js', 'mc_trips.js'];
 // Ambient config's sequence helpers: pure (no car), run for real so the Exterior page's grid is checked
 const REAL = ['presets.js', 'lever.js'];
 
@@ -181,7 +181,7 @@ function load(opts) {
         start() {} away(on) { this._away = !!on; calls.away = this._away; } night() {} turn() {} doors() {} signals() {} apply() {} carDoorSetting() {}
     }
     class Others extends EventEmitter { constructor() { super(); this.comfort = !!opts.comfort; } start() { return this; } }
-    class Diag { constructor() { calls.diag++; } init() { return Promise.resolve(this); } }
+    class Diag { constructor() { calls.diag++; this.available = opts.diagAvailable !== false; } init() { return Promise.resolve(this); } }
     let power = null;
     const album = opts.albumTest ? {speed:0,stage:'P',demo:false,visible:true,focus:true,starts:0,stops:0,cars:0} : null;
     const SPEED='de.bmw.infotainment.vehicle.Vehicle2', GEAR='de.bmw.infrastructure.VehicleInformation';

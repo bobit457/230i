@@ -156,7 +156,37 @@ function commas(n) {
     return (n < 0 ? '-' : '') + out.join(',');
 }
 
+
+// ---- when the page is drawn (main.js tick), 230i 1.1.11 ----
+// Bo's 1.1.10 log: 230i used about 19% of a core while driving with its screen on, 2 to 8% parked. The Drive page's
+// dials change every frame while the car moves, so every frame went to the renderer. Now:
+//   - the Drive page while the car moves: DRIVE_MOVING_MS between frames (30 a second; setting driveFps "60": every one)
+//   - a page with nothing new: looked at again in IDLE_LOOK_MS, not 60 times a second (a touch or a change still draws
+//     at once: a touch draws itself, a change within IDLE_LOOK_MS)
+const DRIVE_MOVING_MS = 33, MOVING_KMH = 3, IDLE_LOOK_MS = 50;
+/**
+ * The loop's verdict for one look: true (draw now) or the ms until the next look (nothing to draw). st: { page, now,
+ * drawnAt, pokedAt, dirty, speed (km/h | null), fps ('30' | '60'), moves (the Light page's effect moves), wide (Home's
+ * frame changed), carMs, moveMs, extMs, pokedMs }
+ */
+function nextDraw(st) {
+    const since = st.now - st.drawnAt;
+    if (st.now - st.pokedAt < st.pokedMs) return true;
+    if (st.page === P.drive) {
+        const moving = isNum(st.speed) && st.speed > MOVING_KMH;
+        if (!moving || st.fps === '60' || since >= DRIVE_MOVING_MS) return true;
+        return DRIVE_MOVING_MS - since;
+    }
+    if (st.dirty || (st.page === P.home && st.wide)) return true;
+    const due = (ms) => (since >= ms ? true : Math.min(IDLE_LOOK_MS, ms - since));
+    if (st.page === P.car || st.page === P.trips) return due(st.carMs);
+    if (st.page === P.light && st.moves) return due(st.moveMs);
+    if (st.page === P.exterior) return due(st.extMs);
+    return IDLE_LOOK_MS;
+}
+
 module.exports = {
+    nextDraw, DRIVE_MOVING_MS, MOVING_KMH, IDLE_LOOK_MS,
     shownRect, SIDE_MAX, TAB_BAR, tabOf,
     W, H, TABS, P, SWATCHES, M_SPLIT, EFFECTS, SPEEDS, PARTS, MODE_NAMES, RING, SLIDER, SWATCH, DRAG_MS,
     ringAt, hueAt, ringPoint, sliderAt, brightAt, sliderX, swatchRects, hex, shade, swatchOf, solidLook, partOf, withPart,

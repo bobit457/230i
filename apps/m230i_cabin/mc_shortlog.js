@@ -28,7 +28,7 @@ const KEY = [
     /^exterior/, /^strobe:/, /^lever/,
     /^lights: (?!write |bus \d reply|\(more\))/,
     /^cluster album/, /^photo album/,
-    /^cpu /,
+    /^cpu /, /^page: /, /^trip: /,
 ];
 // BMW's software saying the same harmless things at every start (mc_sdkguard.js quiets the worst of them)
 // (seen in every log from the car so far: services BMW's SDK looks for and home-made apps don't get)

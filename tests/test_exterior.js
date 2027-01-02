@@ -29,6 +29,7 @@ class FakeDiag {
         this.sent.push(b.map((x) => (x < 16 ? '0' : '') + x.toString(16).toUpperCase()).join(' '));
         await new Promise((r) => setTimeout(r, FakeDiag.delay || 2));
         if (FakeDiag.refuse && sid === 0x2E) return [0x7F, sid, FakeDiag.refuse];
+        if (FakeDiag.lose && sid === 0x2E && (data[4] || data[5])) { FakeDiag.lose--; return null; }   // (1.1.11) a flash the link lost
         if (FakeDiag.lacks && sid === 0x2E && FakeDiag.lacks.indexOf(data[3]) >= 0 && (data[4] || data[5])) return [0x7F, sid, 0x31];
         if (target === 0x40 && sid === 0x22 && data[0] === 0xD5 && data[1] === 0x42) return [0x62, 0xD5, 0x42].concat(new Array(19).fill(0));  // 22 bytes: BDC_G05
         if (target === 0x40 && sid === 0x10) return [0x50, data[0]];
@@ -441,6 +442,46 @@ const flashes = (d) => d.sent.filter((s) => /^40 2E D5 42 00 .. 00 (?!00)/.test(
         assert.strictEqual(made.length, 1, 'the wait\'s end starts nothing twice');
     });
 
+    await t('1.1.11: a flash the link lost is asked once more; the run goes on, and the log has each stage', async () => {
+        const g = rig({ settings: { extArm: 'on' } });
+        await sleep(30);
+        await g.check();
+        g.x.pick(1);                                  // Double flash: parkL + indL, then parkR + indR
+        FakeDiag.lose = 1;
+        const d = diag(), n0 = flashes(d).length;
+        const p = g.x.play();
+        await sleep(120);
+        g.x.stop();
+        await p;
+        FakeDiag.lose = 0;
+        const L = g.logs.join('\n');
+        assert.ok(flashes(d).length - n0 >= 3, 'flashes sent: ' + (flashes(d).length - n0));
+        assert.ok(/exterior: sequence "Double flash", 16 beats of 200 ms, lights parkL indL parkR indR, body controller at 40/.test(L), L);
+        assert.ok(/exterior: session 10 03 -> 50 03, \d+ ms/.test(L), 'the session in the log');
+        assert.ok(/exterior: beat 1 at \+\d+ ms: parkL ok \d+ ms \(\d+ ms lit\), indL ok/.test(L), 'the first beat in full: ' + L);
+        assert.ok(/exterior: run [\d.]+ s, \d+ beats \(200 ms each: .*\), \d+ requests .*, 1 asked again; parkL \d+ ok/.test(L), 'the run\'s summary: ' + L);
+        assert.ok(!/Sequence stopped: refused \(no answer\)/.test(L), 'not stopped by the lost flash');
+    });
+    await t('1.1.11: a Play that plays nothing says why in the log', async () => {
+        const g = rig({ settings: { extArm: 'on' } });
+        await sleep(30);
+        g.car.gear = 'D';
+        await g.check();
+        await g.x.play();
+        assert.ok(g.logs.some((l) => /exterior: Play: nothing played: Put the car in P first/.test(l)), g.logs.join(' | '));
+    });
+    await t('1.1.11: Check my lights logs each light\'s answer', async () => {
+        const g = rig({ settings: { extArm: 'on' } });
+        await sleep(30);
+        await g.check();
+        FakeDiag.lacks = [0x03];
+        const p = g.x.checkLights();
+        await sleep(30);
+        g.x.stop();
+        await p;
+        FakeDiag.lacks = null;
+        assert.ok(g.logs.some((l) => /exterior: Check my lights, body controller at 40/.test(l)) && g.logs.some((l) => /exterior: check 1 of 11: high (took it|NRC 31), \d+ ms/.test(l)), g.logs.join(' | '));
+    });
     results.forEach((r) => console.log(r));
     const bad = results.filter((r) => /^FAIL/.test(r)).length;
     console.log((bad ? 'FAILED ' : 'ok ') + (results.length - bad) + '/' + results.length + ' checks (exterior lights)');

@@ -98,6 +98,41 @@ function shortNote(note) {
     return s.length > 48 ? s.slice(0, 47) + '.' : s;
 }
 
+const FIRST_BEATS_LOGGED = 4;       // the first beats each in the log in full (1.1.11); the rest in the run's summary
+const hexs = (a) => (a || []).map((x) => ('0' + (x & 255).toString(16).toUpperCase()).slice(-2)).join(' ');
+const hex2 = (n) => (typeof n === 'number' ? hexs([n]) : String(n));
+
+/**
+ * A sequence's numbers for the log (1.1.11): each light's answers, the requests' times, the beats' real lengths.
+ * line(ms) -> "12 s, 48 beats (200 ms each: 196 to 231 ms, 203 on average), 96 requests 150 to 240 ms (190 on average),
+ * 2 asked again; parkL 24 ok, indL 24 ok ..."
+ */
+function seqStats(beatMs, seq) {
+    const lights = {};
+    (seq || []).forEach((b) => (b || []).forEach((fn) => { lights[fn] = lights[fn] || { ok: 0, no: {} }; }));
+    const req = [], gaps = [];
+    let lastBeat = null, again = 0;
+    const range = (a) => (a.length ? Math.min.apply(null, a) + ' to ' + Math.max.apply(null, a) + ' ms (' + Math.round(a.reduce((x, y) => x + y, 0) / a.length) + ' on average)' : 'none');
+    return {
+        lights,
+        beatAt(t) { if (lastBeat !== null) gaps.push(t - lastBeat); lastBeat = t; },
+        again() { again++; },
+        answer(fn, res, ms) {
+            const l = lights[fn] || (lights[fn] = { ok: 0, no: {} });
+            if (res === true) l.ok++; else l.no[res] = (l.no[res] || 0) + 1;
+            req.push(ms);
+        },
+        line(ms) {
+            const each = Object.keys(lights).map((fn) => {
+                const l = lights[fn], no = Object.keys(l.no).map((k) => l.no[k] + ' ' + k);
+                return fn + ' ' + l.ok + ' ok' + (no.length ? ', ' + no.join(', ') : '');
+            });
+            return Math.round(ms / 100) / 10 + ' s, ' + (gaps.length + (lastBeat !== null ? 1 : 0)) + ' beats (' + beatMs + ' ms each: ' + range(gaps)
+                + '), ' + req.length + ' requests ' + range(req) + ', ' + again + ' asked again; ' + (each.join('; ') || 'no lights');
+        },
+    };
+}
+
 function exteriorLights(ctx, car, bg, changed, opts) {
     const { settings, log } = ctx;
     const o = opts || {};
@@ -224,7 +259,10 @@ function exteriorLights(ctx, car, bg, changed, opts) {
     }
     function play() {
         if (!lamps && !starting && armed()) start();      // pressed before the start's look-up: it goes now
-        if (!lamps || finding || lamps.kind !== 'fn' || gate() || carWhy() || lamps.running) return Promise.resolve(null);
+        // (1.1.11) a press that plays nothing says why in the log
+        const no = !lamps ? 'not ready (looking for the body controller)' : finding ? 'still looking for the body controller'
+            : lamps.kind !== 'fn' ? (carWhy() || 'no light functions') : gate() || carWhy() || (lamps.running ? 'already running' : null);
+        if (no) { log.info('exterior: Play: nothing played: ' + no); return Promise.resolve(null); }
         const p = presets[slot], ok = usable();
         // only the lights this car takes (or every G42 has, before the check): no other is ever sent
         const beats = p.beats.map((b) => b.filter((fn) => ok.indexOf(fn) >= 0));
@@ -247,8 +285,14 @@ function exteriorLights(ctx, car, bg, changed, opts) {
         lamps.running = 'sequence'; lamps._stop = false; lamps._say('Sequence starting...');
         const t0 = now(), used = {};
         let end = null, beats = 0;
+        // (1.1.11) what the first car test's QR log needs: each stage, how long each request took, which lights
+        // answered, and how far the beats kept to their length (a summary line at the end, the first beats in full)
+        const st = seqStats(beatMs, seq);
+        log.info('exterior: sequence "' + (presets[slot] && presets[slot].name) + '", ' + seq.length + ' beats of ' + beatMs + ' ms, lights '
+            + Object.keys(st.lights).join(' ') + ', body controller at ' + hex2(lamps.fnAt) + ', link ' + reqMs + ' ms a request' + (byStalk ? ', by the stalk' : ''));
         try {
-            const r = await lamps._ask(lamps.fnAt, 0x10, [0x03]);
+            const ts = now(), r = await lamps._ask(lamps.fnAt, 0x10, [0x03]);
+            log.info('exterior: session 10 03 -> ' + (r ? hexs(r.slice(0, 3)) : 'no answer') + ', ' + (now() - ts) + ' ms');
             if (!r || r[0] !== 0x50) { end = ['Sequence: the body controller refused the diagnostic session', 'warn']; return; }
             lamps._say('Sequence on');
             for (let k = 0; k < loops * seq.length && !lamps._stop; k++) {
@@ -257,17 +301,25 @@ function exteriorLights(ctx, car, bg, changed, opts) {
                 if (now() - t0 > PLAY_MS) { end = ['Sequence done (' + PLAY_MS / 1000 + ' s at most)', 'dim']; break; }
                 const at = now(), names = (seq[k % seq.length] || []).slice();
                 lamps.beat = k % seq.length; lamps.emit('beat', lamps.beat);
+                st.beatAt(at);
+                const said = [];
                 for (let i = 0; i < names.length; i++) {
                     if (lamps._stop) break;
                     const blocked = gate();
                     if (blocked) { end = ['Sequence stopped: ' + blocked, 'warn']; break; }
                     const ticks = unisonTicks(names.length - 1 - i, reqMs);
                     const t1 = now();
-                    const res = await lamps._fn(names[i], ticks);
-                    reqMs = Math.round(reqMs * 0.7 + Math.max(20, Math.min(600, now() - t1)) * 0.3);
+                    let res = await lamps._fn(names[i], ticks);
+                    // (1.1.11) a flash the busy link lost: asked once more (strobe.js asks twice), not the end of the run
+                    if (res === 'no answer' && !lamps._stop && !gate()) { st.again(names[i]); res = await lamps._fn(names[i], ticks); }
+                    const took = now() - t1;
+                    reqMs = Math.round(reqMs * 0.7 + Math.max(20, Math.min(600, took)) * 0.3);
                     used[names[i]] = true;
+                    st.answer(names[i], res, took);
+                    if (k < FIRST_BEATS_LOGGED) said.push(names[i] + ' ' + (res === true ? 'ok' : res) + ' ' + took + ' ms (' + ticks * 10 + ' ms lit)');
                     if (res !== true) { end = ['Sequence stopped: refused (' + res + ')', 'warn']; break; }
                 }
+                if (k < FIRST_BEATS_LOGGED) log.info('exterior: beat ' + (k + 1) + ' at +' + (at - t0) + ' ms: ' + (said.length ? said.join(', ') : 'dark'));
                 if (end) break;
                 beats++;
                 // a beat lasts its length, and at least until its lights have gone dark together
@@ -282,6 +334,7 @@ function exteriorLights(ctx, car, bg, changed, opts) {
             if (beats > 0 || Object.keys(used).length) lamps._rest(t0);
             if (!end) end = ['Sequence stopped', 'warn'];
             log.info('exterior: ' + end[0] + ' after ' + beats + ' beats (link ' + reqMs + ' ms a request)');
+            log.info('exterior: run ' + st.line(now() - t0));
             lamps._say(end[0], end[1]);
         }
     }
@@ -340,15 +393,19 @@ function exteriorLights(ctx, car, bg, changed, opts) {
         let end = null;
         repaint();
         try {
+            log.info('exterior: Check my lights, body controller at ' + hex2(lamps.fnAt));   // (1.1.11)
             const r = await lamps._ask(lamps.fnAt, 0x10, [0x03]);
+            log.info('exterior: session 10 03 -> ' + (r ? hexs(r.slice(0, 3)) : 'no answer'));
             if (!r || r[0] !== 0x50) { end = 'Check: the body controller said no'; return; }
             for (let i = 0; i < ALL.length; i++) {
                 const why = gate();
                 if (lamps._stop || why) { end = 'Check stopped' + (why ? ': ' + why : ''); break; }
                 const fn = ALL[i][0];
                 checking.at = i; checking.name = fn; repaint();
+                const t1 = now();
                 let res = await lamps._fn(fn, CHECK_FLASH);
                 if (res === 'no answer') res = await lamps._fn(fn, CHECK_FLASH);
+                log.info('exterior: check ' + (i + 1) + ' of ' + ALL.length + ': ' + fn + ' ' + (res === true ? 'took it' : res) + ', ' + (now() - t1) + ' ms');   // (1.1.11)
                 if (res === true) { took.push(fn); used.push(fn); } else refused[fn] = res;
                 await lamps.sleep(CHECK_GAP_MS);
             }
@@ -456,4 +513,4 @@ function exteriorLights(ctx, car, bg, changed, opts) {
 /** The Exterior page (mc_extview.js), drawn from x.view(), its presses going back to x. */
 function drawExterior(cv, t, x, G, draw) { return (draw || drawExteriorPage)(cv, t, x.view(), x, G); }
 
-module.exports = { unisonTicks, exteriorLights, drawExterior, parkedNow, shortNote, FRESH_MS, AT_START_MS, PRESETS_FILE, LIGHTS_FILE, ALL, G42, G42_DEFAULTS };
+module.exports = { unisonTicks, seqStats, exteriorLights, drawExterior, parkedNow, shortNote, FRESH_MS, AT_START_MS, PRESETS_FILE, LIGHTS_FILE, ALL, G42, G42_DEFAULTS };

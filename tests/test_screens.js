@@ -214,7 +214,23 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
             const n0 = h.calls.images, t0 = process.hrtime();
             for (let i = 0; i < 600; i++) await h.loops[0]();
             const dt = process.hrtime(t0), ms = (dt[0] * 1e3 + dt[1] / 1e6) / 600;
-            ok(h.calls.images - n0 === 600, 'Drive: a frame on every tick');
+            // (1.1.11) while the car moves (live data, over 3 km/h): 30 a second unless driveFps is 60; else every tick
+            const movingLive = !cars[ci].demo && cars[ci].speed > 3, drew = h.calls.images - n0;
+            if (!movingLive) ok(drew === 600, 'Drive: a frame on every tick');
+            else {
+                ok(drew <= Math.ceil(ms * 600 / 33) + 1, 'Drive moving: at most one frame in 33 ms (' + drew + ' in ' + (ms * 600).toFixed(0) + ' ms)');
+                await h.settle(40);
+                const k0 = h.calls.images; await h.loops[0]();
+                ok(h.calls.images - k0 === 1, 'Drive moving: 33 ms on, the next frame');
+            }
+            if (movingLive && u === 'us') {
+                // setting driveFps 60: every tick again
+                const h6 = H.load({ settings: { units: u, driveFps: '60' }, car: cars[ci], drives });
+                await h6.started; await h6.tab(3); await h6.frame();
+                const m0 = h6.calls.images;
+                for (let i = 0; i < 100; i++) await h6.loops[0]();
+                ok(h6.calls.images - m0 === 100, 'Drive moving with driveFps 60: a frame on every tick');
+            }
             ok(ms < 2, 'Drive: ' + ms.toFixed(3) + ' ms of 230i\'s own JavaScript a frame (budget 16.7 ms)');
             if (u === 'us' && ci === 2) console.log('  Drive page: ' + ms.toFixed(3) + ' ms of 230i\'s own code a frame, ' + h.last.ops + ' draw calls');
             await h.tab(4);
@@ -389,12 +405,42 @@ const bigWord = (h) => (h.last.texts.find((t) => t.size === 72) || {}).s;   // t
         ok(!!h.calls.radial && !h.canvas.chrome.tabs.bare, 'the Drive page still draws as before, with the header');
         h.canvas.place = null; h.canvas.chrome = null;
     }
+    // (1.1.11) the head unit on again after its sleep: the ambient writes wait for its link, then go on
+    {
+        const h = H.load({ settings: { lightsOwner: true } });
+        await h.started; await h.settle(5);
+        const w = () => h.calls.holds.filter((x) => x[0] === 'wake');
+        h.power(true);
+        ok(w().length === 0, 'wake: the head unit on at the start: no wait');
+        h.power(false); h.power(true);
+        ok(w().length === 1 && w()[0][1] === true, 'wake: on again after off: the writes wait');
+        await h.settle(1200);
+        ok(w().length === 1, 'wake: still waiting 1.2 s on');
+        await h.settle(500);
+        ok(w().length === 2 && w()[1][1] === false, 'wake: writing again after ' + 1500 + ' ms');
+        ok(h.calls.logs.some((l) => /writes wait 1500 ms for its link/.test(l[1])) && h.calls.logs.some((l) => /writing again after the wake \(\d+ ms\)/.test(l[1])), 'wake: both in the log');
+        const h2 = H.load({ settings: { lightsOwner: true }, diagAvailable: false });
+        await h2.started; await h2.settle(5);
+        h2.power(false); h2.power(true);
+        await h2.settle(2500);
+        const w2 = h2.calls.holds.filter((x) => x[0] === 'wake');
+        ok(w2.length === 1, 'wake: the link not there yet: still waiting');
+        h2.bg.engineOn().diag.available = true;
+        await h2.settle(400);
+        ok(h2.calls.holds.filter((x) => x[0] === 'wake').length === 2, 'wake: the link there: writing again');
+    }
+    // (1.1.11) the trip summary: told the car's state and modes by the background part
+    {
+        const h = H.load();
+        await h.started;
+        ok(!!h.bg.trips && typeof h.bg.trips.state === 'function', 'trips: the background part keeps one');
+    }
     // the rows in Settings: Health and the short QR log (the kit's full one stays)
     {
         const h = H.load();
         await h.started;
         const rows = (h.rows || []).map((r) => r.label);
-        ok(rows.join() === 'Health,QR log: short', 'Settings: Health and QR log: short (' + rows.join() + ')');
+        ok(rows.join() === 'Health,Trip summary,QR log: short', 'Settings: Health, Trip summary and QR log: short (' + rows.join() + ')');
         const sh = h.rows[0].open();
         ok(sh && typeof sh.draw === 'function' && sh.title === 'Health' && sh.press() === 'close' && sh.back() === 'close', 'Settings > Health: a sheet, Back closes it');
     }

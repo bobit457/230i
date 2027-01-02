@@ -31,9 +31,10 @@ const M = require('./mc_model');
 const U = require('./mc_units');
 const { background } = require('./mc_bg');
 const { exhaust } = require('./mc_exhaust');
-const { exteriorLights, drawExterior } = require('./mc_exterior');
+const { exteriorLights, drawExterior } = require('./mc_exterior');   // (its sequencer made after Home's first frame, 1.1.11)
 const tiles = require('./mc_tiles');           // the Home tiles' pictures, read from their files when first drawn
 const { healthSheet } = require('./mc_health'); // Settings > Health
+const { tripSheet } = require('./mc_trips');    // Settings > Trip summary (1.1.11)
 const SL = require('./mc_shortlog');            // Settings > QR log: short
 
 const { W, H, TABS, P, RING, SLIDER } = M;
@@ -100,11 +101,15 @@ mgu.run({
         // (the renderer came, the screen shown), as the last frame was drawn for the other
         const wideNow = () => { const d = ctx.display; return !!(d && typeof d.active === 'function' && d.active() && d.place && d.place.full); };
         // the exhaust flap (mc_exhaust.js): nothing goes to the car until it is Armed on the Exhaust page
-        const flap = exhaust(ctx, car, () => { dirty = true; });
+        // (each change also told to Settings > Trip summary, mc_trips.js: how often it was switched, how long open)
+        let flapView = null;
+        const flap = exhaust(ctx, car, () => { dirty = true; if (bg.trips && flapView) bg.trips.flap(flapView()); });
+        flapView = () => flap.view();
         // Settings: Health (the processor, memory and the last errors) and the short QR log, above the kit's own rows
         const logFile = require('path').join(ctx.dataDir || '.', ((ctx.spec && ctx.spec.id) || 'm230i_cabin') + '.log');
         if (typeof ctx.settingsRow === 'function') {
             ctx.settingsRow({ label: 'Health', value: 'Processor, memory, last errors', open: () => healthSheet({ file: logFile }) });
+            if (bg.trips) ctx.settingsRow({ label: 'Trip summary', value: 'Modes, exhaust flap, time and distance a drive', open: () => tripSheet(bg.trips, { units }) });
             ctx.settingsRow({ label: 'QR log: short', value: 'Errors and key events, 1 or 2 pages', open: () => {
                 const Q = require('./kit/qrlog');
                 return Q.qrLogSheet({ file: logFile, app: ctx.spec && ctx.spec.id, version: ctx.spec && ctx.spec.version, title: 'QR log: short',
@@ -114,7 +119,14 @@ mgu.run({
         }
         // the outside lights' sequencer (mc_exterior.js): nothing goes to the car until it is switched on on its page
         const onScreen = () => !ui || typeof ui.isVisible !== 'function' || (ui.isVisible('MAIN') === true && (typeof ui.hasFocus !== 'function' || ui.hasFocus('MAIN') === true));
-        const ext = exteriorLights(ctx, car, bg, () => { dirty = true; }, { shown: () => page === P.exterior && onScreen() });
+        // (made once Home's first frame is out, 1.1.11: the app opens on Home first, the sequencer's part comes after;
+        // switched on at the app's start it waits 25 s anyway, AT_START_MS)
+        let ext = null;
+        const makeExt = () => {
+            if (ext) return ext;
+            ext = exteriorLights(ctx, car, bg, () => { dirty = true; }, { shown: () => page === P.exterior && onScreen() });
+            return ext;
+        };
         const eng = () => bg.engineOn();
         const on = () => bg.owner() && !!eng();
         const redraw = () => { dirty = true; if (bg.active) bg.active(); return render(); };
@@ -494,12 +506,14 @@ mgu.run({
         }
 
         // ---- the Exterior page: Ambient config's sequencer (mc_exterior.js), off until switched on here ----
-        const drawExt = (cv, t) => { drawExterior(cv, t, ext, G); lightsPart(cv, t, 1360, 200); };   // top right of the car's panel
+        const drawExt = (cv, t) => { drawExterior(cv, t, makeExt(), G); lightsPart(cv, t, 1360, 200); };   // top right of the car's panel
 
         const PAGES = [drawHome, drawLight, drawModes, drawDrive, drawCar, drawTrips, drawExhaust, drawExt];
+        let loggedPage = -1;                // the page shown, in the log when it changes (1.1.11: which page a drive had)
         async function render() {
             const t = NEON, cv = ctx.canvas(W, H).clear(t.bg);
             if (page >= TABS.length) page = 0;
+            if (page !== loggedPage) { loggedPage = page; log.info('page: ' + TABS[page]); }
             PAGES[page](cv, t);
             drawnWide = !!(cv.place && cv.place.full);
             // Home has no header at all where the kit runs the screen full (it draws up through that row, and has its own
@@ -545,18 +559,22 @@ mgu.run({
         settings.onChange(() => { dirty = true; });
         if (typeof ctx.onLayout === 'function') ctx.onLayout(() => { dirty = true; });
 
-        // the Drive page every display frame (its dials glide at 60 fps); the others when something changed
+        // the Drive page every display frame (its dials glide at 60 fps), 30 a second while the car moves (1.1.11,
+        // setting driveFps); the others when something changed. Nothing to draw: the loop looks again a little later
+        // (the ms returned), not at every display frame (mc_model.js nextDraw)
         const tick = () => {
             const now = Date.now();
-            if (page === P.drive || now - pokedAt < POKED_MS) return render();
-            if ((page === P.car || page === P.trips) && now - drawnAt >= CAR_DRAW_MS) return render();
-            if (page === P.light && on() && S.moves(look()) && now - drawnAt >= MOVE_DRAW_MS) return render();
-            if (page === P.exterior && now - drawnAt >= EXT_DRAW_MS) return render();
-            if (page === P.home && wideNow() !== drawnWide) return render();
-            return dirty ? render() : null;
+            const d = page === P.drive ? car.data() : null;
+            const v = M.nextDraw({ page, now, drawnAt, pokedAt, dirty, pokedMs: POKED_MS,
+                speed: d && !d.demo ? d.speed : null, fps: settings.get('driveFps'),
+                moves: page === P.light && on() && S.moves(look()), wide: page === P.home && wideNow() !== drawnWide,
+                carMs: CAR_DRAW_MS, moveMs: MOVE_DRAW_MS, extMs: EXT_DRAW_MS });
+            return v === true ? render().then(() => 0) : v;
         };
         ctx.loop('MAIN', 8, tick);
-        render().then(() => log.info('first frame done')).catch((e) => log.warn('first render: ' + e));
+        const t0 = Date.now();
+        render().then(() => log.info('first frame done (' + (Date.now() - t0) + ' ms)')).catch((e) => log.warn('first render: ' + e))
+            .then(() => setTimeout(() => { try { makeExt(); } catch (e) { log.warn('exterior: ' + ((e && e.message) || e)); } }, 0));
     },
 });
 

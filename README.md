@@ -113,6 +113,11 @@ Flashing lights are only for use on private property; on a public road they are 
 - **QR log: short:** errors and key events only (the start, the flap, the lights, the Exterior page, the last three
   processor lines); a line that comes again once, with how often. About 1 or 2 pages where the full log takes 8.
   The same codes as the full log: the same header and compression, decoded the same way (`mc_shortlog.js`).
+- **Trip summary:** each drive in a card: when, how long, the distance and top speed (the Trips page's drive log),
+  the share of time in each driving mode, and how often the exhaust flap opened and how long it stayed open. Nothing
+  is polled: the app notes the car's state, the driving mode and the flap as it already hears them, and writes one
+  small file when the drive ends (`trip_summary.json`, the newest 20; a drive under a minute is not kept;
+  `mc_trips.js`).
 - **QR log:** the kit's full log, as before.
 
 
@@ -174,7 +179,9 @@ in the car's app list.
 
 - The app's own JavaScript takes under 0.06 ms a frame on every page, against 16.7 ms for 60 fps
   (`tests/gpu-report.txt`); the Exterior page's grid about 0.1 ms, measured in the test stand-ins.
-- Only the Drive page redraws every frame, and Exterior 10 times a second (its preview steps a beat). Home, Lights,
+- Only the Drive page redraws every frame (30 a second while the car moves: **Drive page while driving** in Settings,
+  60 fps to keep every frame), and Exterior 10 times a second (its preview steps a beat). A page with nothing new is
+  looked at again 20 times a second, not at every display frame. Home, Lights,
   Modes, Car and Trips redraw when something changes or you tap. The background image is drawn only while Home is on screen.
 - In the kit's emulator (software rasteriser on a CPU), 360 Drive frames at 60 fps took 15.7 ms a frame on
   average. On the car the GPU renderer does that drawing.
@@ -183,7 +190,9 @@ in the car's app list.
 
 `kit/` is idrive7-apps' kit (MIT), unchanged but for two small changes of 230i's own, each marked `(230i`:
 `kit/runtime/display.js` leaves the header out for a page that asks for none (iDrive 8 only; Home does) and has
-`openSettings()`, and `kit/runtime/mgu.js` hands that to the app as `ctx.openSettings()`. The kit's own runtime tests
+`openSettings()`, and `kit/runtime/mgu.js` hands that to the app as `ctx.openSettings()` and (1.1.11) takes an
+`INVALID_UUID` quietly when the HMI opens the screen itself (looked at again 0.8 s on, asked twice more if it isn't
+showing). The kit's own runtime tests
 pass with them. `tests/test_static.js` checks that every other kit file is upstream's and that these two keep every
 upstream line.
 
@@ -196,12 +205,13 @@ node tests/test_screens.js          # every screen, the light switch and the Exh
 node tests/test_exhaust.js          # the exhaust flap (Engine Config's own tests + the wiring)
 node tests/test_exterior.js         # the outside lights' sequencer (Ambient config's lamps against a stand-in body controller)
 node tests/test_health.js           # Settings > Health and the short QR log
+node tests/test_trips.js            # Settings > Trip summary, when a page is drawn, the Exterior log, the quiet INVALID_UUID
 node tests/test_static.js ../idrive7-apps   # Node 8 rules, kit unchanged from upstream (but the two marked changes)
 ```
 
 ## Checked here and still needs the car
 
-Checked: the tests above pass (model 314, screens 78,123, exhaust 81, exterior 22, health 35 and static 555 checks), and every page renders in the kit's own emulator
+Checked: the tests above pass (model 314, screens 78,134, exhaust 81, exterior 25, health 35, trips 37 and static 565 checks), and every page renders in the kit's own emulator
 (`screenshots/`), placed in the iDrive 8 screen (2880 × 960, app area 0,76 2880 × 764).
 
 Still needs the car: the head unit's own build and install, the real GPU drawing, and the outside lights' sequence
@@ -209,6 +219,17 @@ on a G42 (Ambient config's light functions are made for the G20 family's body mo
 
 ## Changes
 
+- **1.1.11:** From Bo's 1.1.10 log. **Ambient light after a wake:** when the head unit comes back on after its sleep,
+  the light writes wait 1.5 s (and until the diagnostic link is there, 5 s at most), as the first two writes right after
+  a wake got no answer; the light engine already sent them again within a second. **Driving:** the Drive page draws 30
+  frames a second while the car moves (Settings: **Drive page while driving**, 60 fps if you prefer), and a page with
+  nothing new is looked at 20 times a second instead of 60. The log says which page is on the screen. **Opening:** the
+  Exterior sequencer is set up after Home's first frame, and the first frame's time is in the log. **INVALID_UUID:** the
+  harmless refusal when the car opens 230i's screen itself is no longer an error (kit change, marked). **Exterior,
+  ready for its first car test:** a flash the busy link loses is asked once more instead of ending the sequence; the
+  log has each stage (the session, the first 4 beats in full, a summary of every run: beat lengths, request times,
+  each light's answers) and why a Play played nothing; Check my lights logs each light's answer. **Trip summary** in
+  Settings. The test plan is in `development/exterior-first-test.md`.
 - **1.1.10:** The manually enabled, parked-only cluster photo album continues in its own Content slot when leaving the 230i centre screen or switching pages. Eight credited BMW Motorsport photos join the original three. Each rotates every 15 seconds; leaving Park, loss of live data, panic, renderer disconnect or shutdown turns it off. No renderer changes or automatic activation.
 - **1.1.9:** Home uses the whole screen: on iDrive 8 the screen is wider than the page, so Home now reaches both
   sides (the M logo picture unchanged, its grey carried to the edges) and the tiles spread across it. No tabs at the

@@ -996,6 +996,7 @@ async function runInner(impl) {
     const openEntry = (uuid, tries) => {
         if (opening) return opening;   // MainApp can send the same tap twice
         let again = false;
+        let quietly = false; // (230i
         const m = mapped[uuid];
         const map = m === true ? Promise.resolve() : m && m.then ? m.then(() => (mapped[uuid] === true ? null : ui.rhmi.mapEntryState(uuid, mainState).then(() => { mapped[uuid] = true; })))
             : ui.rhmi.mapEntryState(uuid, mainState).then(() => { mapped[uuid] = true; });
@@ -1004,11 +1005,15 @@ async function runInner(impl) {
             .then(() => ui.rhmi.openEntryState(uuid))
             .then(() => ui._setVisible(mainName, true))
             .catch((e) => {
+                // (230i 1.1.11) an entry point the HMI opens by itself can be refused as it opens it (INVALID_UUID, Bo's 1.1.10 log)
+                if (tries === undefined && /INVALID_UUID/.test(String(e && e.message ? e.message : e) + ' ' + JSON.stringify(e || {}))) { quietly = true; return; } // (230i
                 if ((tries || 1) > 1 && /INVALID/.test(String(e && e.message ? e.message : e) + ' ' + JSON.stringify(e || {}))) again = true;
                 else log.error('open entry state', e);
             })
             .then(() => {
                 opening = null;
+                // (230i: looked at again in 0.8 s: the screen showing is the end of it, else asked twice more as a tap is)
+                if (quietly) setTimeout(() => { if (ui.isVisible(mainName) === true) log.info('open entry state: the screen shows (the HMI opened it itself)'); else openEntry(uuid, 2); }, 800); // (230i
                 if (again) setTimeout(() => openEntry(uuid, tries - 1), 800);
             });
         return opening;
