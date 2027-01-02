@@ -30,6 +30,11 @@
       "id": "m230i-photo-widget",
       "kind": "tool",
       "path": "tools/m230i-photo-widget"
+    },
+    {
+      "id": "m230i-performance-widget",
+      "kind": "tool",
+      "path": "tools/m230i-performance-widget"
     }
   ]
 }

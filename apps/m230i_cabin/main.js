@@ -92,7 +92,7 @@ mgu.run({
     async start(ctx) {
         const { ui, settings, log } = ctx;
         const bg = ctx.background || await background(ctx);
-        const {car, albumControl} = bg.getScreenSession();
+        const {car, albumControl, performanceControl} = bg.getScreenSession();
         let wall = null;
         let WALL_EDGE = '#c4c4c4';
         try { const wp = require('./wallpaper'); wall = wp.picture(); WALL_EDGE = wp.edge || WALL_EDGE; } catch (e) { wall = null; log.warn('wallpaper: ' + ((e && e.message) || e)); }
@@ -115,6 +115,16 @@ mgu.run({
         // Settings: Health (the processor, memory and the last errors) and the short QR log, above the kit's own rows
         const logFile = require('path').join(ctx.dataDir || '.', ((ctx.spec && ctx.spec.id) || 'm230i_cabin') + '.log');
         if (typeof ctx.settingsRow === 'function') {
+            ctx.settingsRow({label:'Cluster Performance',value:()=>performanceControl.status(),open:()=>{
+                const {cardSheet}=require('./kit/sheet');
+                const fmt=(v,n)=>typeof v==='number'?v.toFixed(n):'--';
+                return cardSheet({title:'Cluster Performance',heading:'Pit Wall gauges',subtitle:()=>performanceControl.status(),
+                    rows:()=>{const d=performanceControl.snapshot();return [['Boost PSI',fmt(d.boost,1)],['Power HP',fmt(d.hp,0)],['Power source',d.source||'Unavailable']];},
+                    note:'Enable while parked, then select Performance in the cluster Content menu. Live gauges continue while driving and when the 230i screen is closed.',
+                    actions:()=>[{label:performanceControl.enabled()?'Turn off':'Enable while parked',primary:true,run:()=>{
+                        performanceControl.toggle(!!ui&&typeof ui.isVisible==='function'&&ui.isVisible('MAIN')===true);
+                    }}]});
+            }});
             ctx.settingsRow({ label: 'Health', value: 'Processor, memory, last errors', open: () => healthSheet({ file: logFile }) });
             if (bg.trips) ctx.settingsRow({ label: 'Trip summary', value: 'Modes, exhaust flap, time and distance a drive', open: () => tripSheet(bg.trips, { units }) });
             ctx.settingsRow({ label: 'QR log: short', value: 'Errors and key events, 1 or 2 pages', open: () => {

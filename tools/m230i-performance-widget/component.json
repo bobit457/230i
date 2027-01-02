@@ -1,0 +1,27 @@
+{
+  "id": "m230i-performance-widget",
+  "kind": "tool",
+  "title": "230i Performance gauge registration (development candidate)",
+  "description": "Registers one independent ID8 live telemetry widget. Requires Cluster Renderer 0.11.13. No executable, service, restart or automatic selection.",
+  "version": "0.1.0",
+  "mguHmi": [
+    "ID8"
+  ],
+  "uninstallable": true,
+  "requires": {
+    "cluster-render": "0.11.13",
+    "mgu-deploy": "0.8.62"
+  },
+  "files": [
+    {
+      "path": "cluster-render.d/m230iperf.conf",
+      "from": "cluster-render.d/m230iperf.conf",
+      "mode": "0644"
+    },
+    {
+      "path": "cluster-render.d/m230iperf.png",
+      "from": "cluster-render.d/m230iperf.png",
+      "mode": "0644"
+    }
+  ]
+}
